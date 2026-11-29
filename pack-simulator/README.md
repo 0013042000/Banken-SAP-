@@ -11,7 +11,7 @@ Eigener Simulator mit fiktiven Bewertungen, Sonderkarten und Ziehchancen – kei
 | **Sammlung** | Gezogene Karten mit Filter und Suche, „Ins Team“ |
 | **Mein Team** | Eigene Mannschaften für Semon und Ariel (fünf Formationen), automatisch oder von Hand aufstellen |
 | **Draft** | Formation, Kapitän, dann 23 Spieler aus je fünf Angeboten; Gemischt, Legenden oder Traum |
-| **Spielen** | Fünf gegen fünf in der Draufsicht: gegen den Computer oder online im privaten Raum |
+| **Spielen** | Fünf gegen fünf im 3D-Stadion mit laufenden Figuren, hochkant und quer bildschirmfüllend: gegen den Computer oder online im privaten Raum |
 
 ### Walkout
 
@@ -63,6 +63,8 @@ PORT=8787 npm run server      # danach http://<adresse>:8787 auf beiden Geräten
 | `src/game/draft/` | Draft-Varianten, Angebote, Zustandsautomat, Speicherung |
 | `src/walkout/` | 3D-Szene, Avatar, Posen und Jubel |
 | `src/football/sim/` | Deterministische Spielsimulation (läuft im Browser und im Server) |
+| `src/football/render3d/` | Räumliche Darstellung des Spiels (Stadion, Figuren, Kamera), wird erst beim Anpfiff nachgeladen |
+| `src/football/render.ts`, `radar.ts`, `view.ts` | Einfache Draufsicht als Ersatz ohne WebGL, Übersichtskarte, Blickrichtung und Steuerung |
 | `src/football/net/`, `server/` | Protokoll, Client und Spielserver für das Online-Spiel |
 | `src/components/` | Oberfläche der Bereiche |
 

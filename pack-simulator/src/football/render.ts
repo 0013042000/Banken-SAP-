@@ -4,8 +4,9 @@
  */
 import {
   BALL_R, BOX_DEPTH, BOX_HALF, CENTER, CENTER_R, GOAL_DEPTH, GOAL_Y0, GOAL_Y1, HALF, NONE, PITCH_H, PITCH_W, PLAYER_R,
-  isKeeper, teamOf, vec, type Frame, type TeamId, type Vec,
+  isKeeper, teamOf, vec, type Frame, type SimEvent, type TeamId, type Vec,
 } from './sim/index.ts';
+import type { CameraMode } from './view.ts';
 
 export interface RenderView {
   /** Blick um 180° gedreht, damit die eigene Mannschaft immer nach rechts spielt. */
@@ -15,6 +16,14 @@ export interface RenderView {
   readonly names: readonly string[];
   /** Haut- und Haarfarbe der zehn Spieler (stilisierte Avatare), damit man die eigenen Karten wiedererkennt. */
   readonly looks?: readonly PlayerLook[];
+  /** Kamerastandort der räumlichen Darstellung; die einfache Draufsicht beachtet ihn nicht. */
+  readonly camera: CameraMode;
+}
+
+/** Punkt auf der Zeichenfläche in CSS-Pixeln. */
+export interface ScreenPoint {
+  readonly x: number;
+  readonly y: number;
 }
 
 export interface PlayerLook {
@@ -27,6 +36,11 @@ export interface Renderer {
   /** Passt die Zeichenfläche an die sichtbare Größe an (CSS-Pixel). */
   readonly resize: (width: number, height: number) => void;
   readonly draw: (frame: Frame, view: RenderView) => void;
+  /** Spielereignisse lösen in der räumlichen Darstellung Bewegungen aus (Schuss, Grätsche, Jubel). */
+  readonly onEvent: (event: SimEvent) => void;
+  /** Stelle über dem gesteuerten Spieler, an der die Oberfläche Name und Schusskraft einblendet (oder null). */
+  readonly anchor: () => ScreenPoint | null;
+  readonly dispose: () => void;
 }
 
 const MAX_PIXEL_RATIO = 2;
@@ -117,7 +131,9 @@ const MY_KIT: Kit = { body: '#38c6ff', keeper: '#a3ff6b', name: '#eafaff' };
 const OPP_KIT: Kit = { body: '#ff4f7b', keeper: '#ffb347', name: '#ffe3ea' };
 
 /** Ohne 2D-Kontext (sehr alte Browser) bleibt die Fläche leer, das Spiel läuft trotzdem. */
-const NO_RENDERER: Renderer = Object.freeze({ resize: (): void => undefined, draw: (): void => undefined });
+const NO_RENDERER: Renderer = Object.freeze({
+  resize: (): void => undefined, draw: (): void => undefined, onEvent: (): void => undefined, anchor: (): null => null, dispose: (): void => undefined,
+});
 
 export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
   const context = canvas.getContext('2d');
@@ -341,5 +357,9 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
       drawCharge(frame, view);
       if (frame.ball.owner !== NONE && frame.ball.held) drawBall(frame);
     },
+    // Die Draufsicht zeichnet Namen und Schusskraft selbst und braucht keine Ereignisse.
+    onEvent: (): void => undefined,
+    anchor: (): null => null,
+    dispose: (): void => undefined,
   };
 };
