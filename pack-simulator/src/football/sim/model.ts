@@ -156,6 +156,8 @@ export interface MatchState {
   readonly controlled: Pair;
   /** Tastenzustand des letzten Schritts (Bitmaske) zur Flankenerkennung. */
   readonly prevButtons: Pair;
+  /** Wie lange die Schusstaste schon gehalten wird (Sekunden), solange der gesteuerte Spieler den Ball hat. */
+  readonly charge: Pair;
   readonly restart: RestartInfo;
   readonly goals: readonly GoalRecord[];
   readonly stats: MatchStats;

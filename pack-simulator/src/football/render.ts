@@ -38,6 +38,23 @@ const WORLD_W = PITCH_W + MARGIN_X + MARGIN_X;
 const WORLD_H = PITCH_H + MARGIN_Y + MARGIN_Y;
 /** Kleinster Maßstab (Pixel pro Einheit); darunter zoomt die Kamera auf den Ball. */
 const MIN_SCALE = 4.6;
+/**
+ * Sichtbare Fläche in Feldeinheiten²: Die Kamera zeigt nur einen Ausschnitt (etwa ein Drittel des Felds)
+ * und folgt dem Ball. Vorher passte das ganze Feld auf den Bildschirm – Spieler und Wege wirkten winzig.
+ */
+const VIEW_AREA = 3900;
+/** Die Kamera schaut in Spielrichtung des Ballführenden voraus, damit man sieht, wohin man läuft. */
+const LOOK_AHEAD = 12;
+// Stärkeanzeige beim Aufladen eines Schusses (über dem gesteuerten Spieler).
+const CHARGE_W = 4.2;
+const CHARGE_H = 0.62;
+const CHARGE_RISE = 3.6;
+const CHARGE_BG = 'rgba(4,8,18,0.75)';
+const CHARGE_LOW = '#3ddc84';
+const CHARGE_MID = '#f5c542';
+const CHARGE_HIGH = '#ff5a36';
+const CHARGE_MID_AT = 0.45;
+const CHARGE_HIGH_AT = 0.85;
 const CAMERA_EASE = 0.12;
 const CAMERA_SNAP = 30;
 const STRIPES = 10;
@@ -119,8 +136,9 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
     return vec((world.x - camera.x) * scale + width * HALF, (world.y - camera.y) * scale + height * HALF);
   };
 
-  const followBall = (ball: Vec): void => {
-    const world = flipped ? vec(PITCH_W - ball.x, PITCH_H - ball.y) : ball;
+  const followBall = (ball: Vec, lead: number): void => {
+    const flippedBall = flipped ? vec(PITCH_W - ball.x, PITCH_H - ball.y) : ball;
+    const world = vec(flippedBall.x + lead, flippedBall.y);
     const spanX = Math.max(0, (WORLD_W - width / scale) * HALF);
     const spanY = Math.max(0, (WORLD_H - height / scale) * HALF);
     const target = vec(
@@ -130,6 +148,22 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
     const jump = Math.hypot(target.x - camera.x, target.y - camera.y) > CAMERA_SNAP;
     const ease = jump ? 1 : CAMERA_EASE;
     camera = vec(camera.x + (target.x - camera.x) * ease, camera.y + (target.y - camera.y) * ease);
+  };
+
+  /** Balken über dem gesteuerten Spieler, solange die Schusstaste gehalten wird. */
+  const drawCharge = (frame: Frame, view: RenderView): void => {
+    const level = frame.charge[view.myTeam];
+    const player = frame.controlled[view.myTeam];
+    if (!(level > 0) || player === NONE || !frame.players[player]) return;
+    const at = toScreen(frame.players[player].pos);
+    const w = CHARGE_W * scale;
+    const h = Math.max(4, CHARGE_H * scale);
+    const x = at.x - w * HALF;
+    const y = at.y - CHARGE_RISE * scale - h;
+    ctx.fillStyle = CHARGE_BG;
+    ctx.fillRect(x - 1, y - 1, w + 2, h + 2);
+    ctx.fillStyle = level >= CHARGE_HIGH_AT ? CHARGE_HIGH : level >= CHARGE_MID_AT ? CHARGE_MID : CHARGE_LOW;
+    ctx.fillRect(x, y, w * level, h);
   };
 
   const rect = (a: Vec, b: Vec, fill: string | null): void => {
@@ -288,11 +322,15 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
       height = Math.max(1, cssHeight);
       canvas.setAttribute('width', String(Math.round(width * ratio)));
       canvas.setAttribute('height', String(Math.round(height * ratio)));
-      scale = Math.max(MIN_SCALE, Math.min(width / WORLD_W, height / WORLD_H));
+      // Nie kleiner als „ganzes Feld sichtbar“, aber auf großen Flächen nah genug, dass man Spieler gut erkennt.
+      scale = Math.max(MIN_SCALE, Math.min(width / WORLD_W, height / WORLD_H), Math.sqrt((width * height) / VIEW_AREA));
     },
     draw: (frame: Frame, view: RenderView): void => {
       flipped = view.flip;
-      followBall(frame.ball.pos);
+      // Die eigene Mannschaft spielt auf dem Bildschirm immer nach rechts.
+      const { owner } = frame.ball;
+      const lead = owner === NONE ? 0 : (teamOf(owner) === view.myTeam ? LOOK_AHEAD : -LOOK_AHEAD);
+      followBall(frame.ball.pos, lead);
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       drawPitch();
       const order = frame.players.map((_, i) => i).sort((a, b) => frame.players[a].pos.y - frame.players[b].pos.y);
@@ -300,6 +338,7 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
       drawOrder.forEach((i) => drawPlayer(frame, view, i));
       if (frame.ball.owner === NONE || !frame.ball.held) drawBall(frame);
       drawOrder.forEach((i) => drawName(frame, view, i));
+      drawCharge(frame, view);
       if (frame.ball.owner !== NONE && frame.ball.held) drawBall(frame);
     },
   };

@@ -97,8 +97,10 @@ const integrate = (ball: BallState, h: number): BallState => {
   const rebound = -fallSpeed * T.BOUNCE;
   const landed = height <= 0;
   const bounceSpeed = rebound > T.BOUNCE_MIN ? rebound : 0;
+  // Ein hoher Pass bremst beim Aufkommen stark ab, damit er beim Mitspieler liegen bleibt.
+  const touchdown = airborne && landed && !ball.shot;
   return {
-    ...ball, pos, vel,
+    ...ball, pos, vel: touchdown ? scale(vel, T.LANDING_KEEP) : vel,
     z: landed ? 0 : height,
     vz: landed ? bounceSpeed : fallSpeed,
     crossY: crossingY(ball.pos, pos, ball.crossY),
@@ -135,9 +137,13 @@ const toucher = (state: MatchState): number => {
 
 const takeBall = (state: MatchState, player: number, held: boolean): MatchState => {
   const taken = withPlayer(state, player, { hold: 0, think: T.FIRST_TOUCH });
+  const { kicker } = state.ball;
+  // Abwurf vom eigenen Torwart: Der Angespielte bekommt etwas Zeit, bevor ihm jemand den Ball abnehmen darf.
+  const fromOwnKeeper = kicker !== NONE && isKeeper(kicker) && teamOf(kicker) === teamOf(player) && !isKeeper(player);
   return withBall(taken, {
     owner: player, held, z: held ? T.HAND_Z : 0, vz: 0, lastPlayer: player, lastTeam: teamOf(player),
-    kicker: NONE, shot: false, judged: false, beaten: false, passTo: NONE, protect: T.TRAP_PROTECT,
+    kicker: NONE, shot: false, judged: false, beaten: false, passTo: NONE,
+    protect: fromOwnKeeper ? T.KEEPER_RECEIVE_PROTECT : T.TRAP_PROTECT,
   });
 };
 

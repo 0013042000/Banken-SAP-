@@ -9,17 +9,18 @@ export const DT = 1 / TICKS_PER_SECOND;
 export const TEAM_SIZE = 5;
 export const PLAYER_COUNT = TEAM_SIZE + TEAM_SIZE;
 
-export const PITCH_W = 100;
-export const PITCH_H = 62;
+/** Feldgröße: so groß, dass Laufwege und Pässe Zeit brauchen (vorher 100 × 62 – zu schnell am Tor). */
+export const PITCH_W = 130;
+export const PITCH_H = 80;
 export const CENTER: Vec = Object.freeze({ x: PITCH_W * HALF, y: PITCH_H * HALF });
 export const GOAL_HALF = 7.5;
 export const GOAL_Y0 = CENTER.y - GOAL_HALF;
 export const GOAL_Y1 = CENTER.y + GOAL_HALF;
 export const GOAL_DEPTH = 3.6;
 export const POST_R = 0.45;
-export const BOX_DEPTH = 15;
-export const BOX_HALF = 17;
-export const CENTER_R = 9;
+export const BOX_DEPTH = 18;
+export const BOX_HALF = 20;
+export const CENTER_R = 11;
 
 export const PLAYER_R = 1.5;
 export const BALL_R = 0.72;

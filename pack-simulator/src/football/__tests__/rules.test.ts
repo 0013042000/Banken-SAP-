@@ -8,7 +8,8 @@ import { vec } from '../sim/vec.ts';
 import { makeConfig, NO_INPUT, openPlay, run, runUntil, seconds } from './helpers.ts';
 
 const SHOT_SPEED = 40;
-const START_X = 92;
+/** Schussstart 8 Einheiten vor der Torlinie (unabhängig von der Feldgröße). */
+const START_X = PITCH_W - 8;
 const INSIDE = 1.2;
 const OUTSIDE = 1.6;
 const ONE_SECOND = seconds(1);

@@ -1,6 +1,7 @@
 /** Sichtbarer Ausschnitt des Spielzustands: genug zum Zeichnen, klein genug zum Versenden. */
 import type { MatchState, Pair, Phase, RestartInfo } from './model.ts';
 import { dist, lerp, mix, unit, type Vec } from './vec.ts';
+import { CHARGE_FULL } from './tuning.ts';
 
 export interface FramePlayer {
   readonly pos: Vec;
@@ -25,7 +26,12 @@ export interface Frame {
   readonly players: readonly FramePlayer[];
   readonly controlled: Pair;
   readonly restart: RestartInfo;
+  /** Schussstärke, die gerade aufgeladen wird (0 = nichts, 1 = volle Kraft), je Mannschaft. */
+  readonly charge: Pair;
 }
+
+/** Anzeigewert der Schussstärke: 0 ohne Aufladen, sonst Anteil an der vollen Kraft. */
+const chargeLevel = (seconds: number): number => (seconds > 0 ? Math.min(1, seconds / CHARGE_FULL) : 0);
 
 /** Größere Sprünge (Neustart, Anstoß) werden nicht überblendet, sondern sofort gezeigt. */
 const TELEPORT_DISTANCE = 6;
@@ -40,6 +46,7 @@ export const frameOf = (state: MatchState): Frame => ({
   players: state.players.map((p) => ({ pos: p.pos, dir: p.dir, dazed: p.stun > 0 })),
   controlled: state.controlled,
   restart: state.restart,
+  charge: [chargeLevel(state.charge[0]), chargeLevel(state.charge[1])],
 });
 
 const blendPos = (a: Vec, b: Vec, t: number): Vec => (dist(a, b) > TELEPORT_DISTANCE ? b : lerp(a, b, t));

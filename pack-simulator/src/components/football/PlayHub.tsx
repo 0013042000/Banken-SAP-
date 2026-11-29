@@ -158,7 +158,8 @@ export const PlayHub = ({ squads, preselectSquadId, muted, onGoDraft, onGoTeam }
       <section className="fb-panel" aria-label="Steuerung">
         <h3 className="fb-panel-title">Steuerung</h3>
         <p className="fb-sub"><b>Handy:</b> links laufen (Daumen aufsetzen und ziehen), rechts „Pass“, „Schuss“ und „Wechsel / Ball holen“. Im Querformat siehst du am meisten.</p>
-        <p className="fb-sub"><b>Tastatur:</b> WASD oder Pfeiltasten laufen · J oder Leertaste Pass · K Schuss · L Wechsel / Ball holen · P oder Esc Pause.</p>
+        <p className="fb-sub"><b>Schuss:</b> kurz tippen = schwacher Schuss, gedrückt halten = immer fester. Der Balken über deinem Spieler zeigt die Stärke, geschossen wird beim Loslassen.</p>
+        <p className="fb-sub"><b>Tastatur:</b> WASD oder Pfeiltasten laufen · J oder Leertaste Pass · K Schuss (halten = fester) · L Wechsel / Ball holen · P oder Esc Pause.</p>
       </section>
     </div>
   );

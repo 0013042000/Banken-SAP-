@@ -60,14 +60,37 @@ export const moveTo = (from: Vec, target: Vec): Vec => {
 const charge = (from: Vec, target: Vec): Vec => unit(sub(target, from));
 
 /** Ballposition nach t Sekunden freiem Rollen. */
-export const ballAfter = (ball: BallState, t: number): Vec =>
-  add(ball.pos, scale(ball.vel, (1 - Math.exp(-T.DRAG * t)) / T.DRAG));
+/** Zeit, bis ein fliegender Ball die Höhe `z` (im Fallen) erreicht; 0, wenn er schon darunter ist. */
+const timeToHeight = (ball: BallState, z: number): number => {
+  if (ball.z <= z && ball.vz <= 0) return 0;
+  const below = ball.vz * ball.vz + 2 * T.GRAVITY * (ball.z - z);
+  return below < 0 ? 0 : (ball.vz + Math.sqrt(below)) / T.GRAVITY;
+};
+
+/** Ab wann ein Spieler an den Ball kommt: sofort am Boden, bei einem hohen Ball erst, wenn er herunterkommt. */
+const reachableAfter = (ball: BallState): number => (ball.z > T.GROUND_Z || ball.vz > 0 ? timeToHeight(ball, T.OVERHEAD_Z) : 0);
+
+/**
+ * Vorhergesagte Ballposition nach `t` Sekunden: in der Luft mit Luftwiderstand, nach der Landung
+ * rollend (und bei einem hohen Pass mit dem Tempoverlust beim Aufkommen).
+ */
+export const ballAfter = (ball: BallState, t: number): Vec => {
+  const flying = ball.z > T.GROUND_Z || ball.vz > 0;
+  if (!flying) return add(ball.pos, scale(ball.vel, (1 - Math.exp(-T.DRAG * t)) / T.DRAG));
+  const air = Math.min(t, timeToHeight(ball, 0));
+  const landing = add(ball.pos, scale(ball.vel, (1 - Math.exp(-T.AIR_DRAG * air)) / T.AIR_DRAG));
+  if (t <= air) return landing;
+  const rolling = scale(ball.vel, Math.exp(-T.AIR_DRAG * air) * (ball.shot ? 1 : T.LANDING_KEEP));
+  return add(landing, scale(rolling, (1 - Math.exp(-T.DRAG * (t - air))) / T.DRAG));
+};
 
 /** Frühester Punkt, an dem der Spieler den rollenden Ball erreichen kann. */
 export const interceptPoint = (state: MatchState, player: number): { readonly point: Vec; readonly eta: number } => {
   const p = state.players[player];
   const speed = T.maxSpeed(specOf(state, player));
-  const hit = INTERCEPT_TIMES.find((t) => dist(p.pos, ballAfter(state.ball, t)) - T.PICKUP_DIST <= speed * t);
+  // Unter einem hohen Ball durchzulaufen bringt nichts: erst ab dem Zeitpunkt zählen, an dem er erreichbar ist.
+  const earliest = reachableAfter(state.ball);
+  const hit = INTERCEPT_TIMES.find((t) => t >= earliest && dist(p.pos, ballAfter(state.ball, t)) - T.PICKUP_DIST <= speed * t);
   const point = ballAfter(state.ball, hit ?? LAST_INTERCEPT_TIME);
   return { point, eta: hit ?? LAST_INTERCEPT_TIME + dist(p.pos, point) / speed };
 };
@@ -148,6 +171,14 @@ const assignMarks = (state: MatchState, team: TeamId, busy: readonly number[]): 
   }, start).marks;
 };
 
+/** Fliegt gerade ein Abwurf des gegnerischen Torwarts zu einem seiner Mitspieler? */
+const keeperThrowInFlight = (state: MatchState, team: TeamId): boolean => {
+  const { ball } = state;
+  // Nur während des Flugs: Bleibt der Ball liegen (z. B. weil der Angespielte wegläuft), holen ihn die Gegner wieder.
+  return ball.owner === NONE && ball.kicker !== NONE && isKeeper(ball.kicker) && teamOf(ball.kicker) !== team
+    && ball.passTo !== NONE && teamOf(ball.passTo) !== team && ball.age < T.KEEPER_THROW_CALM;
+};
+
 const viewFor = (state: MatchState, team: TeamId): TeamView => {
   const setup = state.config.teams[team];
   const isHuman = setup.control === 'human';
@@ -158,10 +189,13 @@ const viewFor = (state: MatchState, team: TeamId): TeamView => {
     .map((i) => ({ i, eta: reachTime(state, i) }))
     .sort((a, b) => a.eta - b.eta)
     .map((entry) => entry.i);
-  // Hält der gegnerische Torwart den Ball, läuft ihn niemand an – alle ordnen sich.
+  // Hält der gegnerische Torwart den Ball oder fliegt sein Abwurf noch, läuft ihn niemand an und niemand
+  // deckt eng: Alle ordnen sich auf ihren Positionen, damit der Angespielte den Ball in Ruhe annehmen kann.
   const settled = possession === Possession.Opp && state.ball.held;
-  const roles = settled ? NO_ROLES : ROLE_PICKERS[possession]({ state, team, human, tuning, ranked });
-  const marks = possession === Possession.Own ? NO_MARKS : assignMarks(state, team, [roles.chaser, roles.cover, human]);
+  const keeperThrow = keeperThrowInFlight(state, team);
+  const calm = settled || keeperThrow;
+  const roles = calm ? NO_ROLES : ROLE_PICKERS[possession]({ state, team, human, tuning, ranked });
+  const marks = possession === Possession.Own || calm ? NO_MARKS : assignMarks(state, team, [roles.chaser, roles.cover, human]);
   return { team, tuning, human, possession, ...roles, marks };
 };
 
@@ -277,7 +311,7 @@ const shotChoice = (state: MatchState, player: number, view: TeamView, tools: St
   const corner = vec(goal.x, keeperY > CENTER.y ? GOAL_Y0 + T.AI_CORNER_INSET : GOAL_Y1 - T.AI_CORNER_INSET);
   const clearChance = laneOpen(state, p.pos, corner, team, T.SHOT_LANE) ? T.SHOT_CLEAR_CHANCE : T.SHOT_BLOCKED_CHANCE;
   const chance = range < T.SHOT_SURE_RANGE ? 1 : clearChance;
-  return tools.rng.next() < chance ? { kind: 'shoot', aim: unit(sub(corner, p.pos)), errorScale: tuning.shotError } : null;
+  return tools.rng.next() < chance ? { kind: 'shoot', aim: unit(sub(corner, p.pos)), errorScale: tuning.shotError, power: 1 } : null;
 };
 
 /** Richtung Tor, mit Ausweichen vor Gegnern im Weg und Abstand zur Seitenlinie. */

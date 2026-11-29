@@ -19,6 +19,8 @@ export interface Hud {
   readonly ball: BallSide;
   readonly phase: Phase;
   readonly ended: boolean;
+  /** Aufgeladene Schussstärke der eigenen Mannschaft in Zehnteln (0–10), für Gestaltung und Tests. */
+  readonly charge: number;
 }
 
 interface BannerInput {
@@ -31,6 +33,8 @@ interface Banner {
   readonly banner: string | null;
   readonly detail: string | null;
 }
+
+const TENTHS = 10;
 
 export const SWAP_LABEL = 'Wechsel';
 export const FETCH_LABEL = 'Ball holen';
@@ -82,8 +86,10 @@ export const hudOf = (frame: Frame, meta: MatchMeta, lastGoal: string | null): H
   ball: ballSide(frame, meta.myTeam),
   phase: frame.phase,
   ended: frame.phase === Phase.Ended,
+  charge: Math.round((frame.charge[meta.myTeam] ?? 0) * TENTHS),
 });
 
 export const sameHud = (a: Hud, b: Hud): boolean =>
   a.mine === b.mine && a.theirs === b.theirs && a.clock === b.clock && a.banner === b.banner
-  && a.detail === b.detail && a.swapLabel === b.swapLabel && a.ball === b.ball && a.phase === b.phase && a.ended === b.ended;
+  && a.detail === b.detail && a.swapLabel === b.swapLabel && a.ball === b.ball && a.phase === b.phase && a.ended === b.ended
+  && a.charge === b.charge;

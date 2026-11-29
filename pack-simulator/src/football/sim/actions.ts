@@ -1,5 +1,5 @@
 /** Aktionen am Ball: Pass, Schuss, Zweikampf. Jede Funktion liefert einen neuen Zustand. */
-import { CENTER, GOAL_HALF, GOAL_Y0, GOAL_Y1, HALF, NONE } from './constants.ts';
+import { CENTER, GOAL_HALF, GOAL_Y0, GOAL_Y1, HALF, NONE, PITCH_H, PITCH_W } from './constants.ts';
 import {
   attackSign, bumpPair, inOwnBox, isKeeper, oppGoal, skill, specOf, teamOf, withBall, withPlayer,
   type BallState, type MatchState, type StepTools, type TeamId,
@@ -12,7 +12,8 @@ export type Action =
   | { readonly kind: 'none' }
   | { readonly kind: 'pass'; readonly target: number; readonly lob: boolean }
   | { readonly kind: 'kick'; readonly dir: Vec }
-  | { readonly kind: 'shoot'; readonly aim: Vec; readonly errorScale: number };
+  /** power: 1 = volle Schusskraft; ein angetippter Schuss hat weniger (siehe shotPower). */
+  | { readonly kind: 'shoot'; readonly aim: Vec; readonly errorScale: number; readonly power: number };
 
 export const IDLE: Action = Object.freeze({ kind: 'none' });
 
@@ -47,11 +48,13 @@ const shoot: ActionHandler<'shoot'> = (state, player, action, tools) => {
   const spec = specOf(state, player);
   const team = teamOf(player);
   const power = skill(spec.shot);
+  const force = clamp(action.power, T.SHOT_SOFT, 1);
   const aim = assistedAim(team, state.ball.pos, unit(action.aim, state.players[player].dir));
-  const error = tools.rng.spread() * (T.SHOT_ERR_MIN + T.SHOT_ERR_SPAN * (1 - power)) * action.errorScale;
-  const vel = scale(rotate(aim, error), T.SHOT_BASE + T.SHOT_SPAN * power);
+  const steadiness = T.SHOT_SOFT_ACCURACY + (1 - T.SHOT_SOFT_ACCURACY) * force;
+  const error = tools.rng.spread() * (T.SHOT_ERR_MIN + T.SHOT_ERR_SPAN * (1 - power)) * action.errorScale * steadiness;
+  const vel = scale(rotate(aim, error), (T.SHOT_BASE + T.SHOT_SPAN * power) * force);
   tools.emit({ type: 'shot', player });
-  const kicked = kickBall(state, player, { vel, vz: T.SHOT_LIFT, shot: true });
+  const kicked = kickBall(state, player, { vel, vz: T.SHOT_LIFT * force, shot: true });
   return { ...kicked, stats: { ...kicked.stats, shots: bumpPair(kicked.stats.shots, team) } };
 };
 
@@ -80,11 +83,31 @@ const pass: ActionHandler<'pass'> = (state, player, action, tools) => {
   return { ...kicked, stats: { ...kicked.stats, passes: bumpPair(kicked.stats.passes, team) } };
 };
 
-/** Ball in den freien Raum spielen, wenn in Stickrichtung niemand steht. */
-const kick: ActionHandler<'kick'> = (state, player, action, tools) => {
-  tools.emit({ type: 'pass', player });
-  return kickBall(state, player, { vel: scale(unit(action.dir, state.players[player].dir), T.FREE_KICK_SPEED) });
+/** Abstand vom Ball bis zum Feldrand in Richtung `dir` (abzüglich eines Sicherheitsabstands). */
+export const roomAhead = (from: Vec, dir: Vec): number => {
+  const gap = T.KICK_EDGE_GAP;
+  const along = (pos: number, d: number, max: number): number => {
+    if (d > 0) return (max - gap - pos) / d;
+    if (d < 0) return (gap - pos) / d;
+    return Infinity;
+  };
+  return Math.max(0, Math.min(along(from.x, dir.x, PITCH_W), along(from.y, dir.y, PITCH_H)));
 };
+
+/**
+ * Ball in den freien Raum spielen, wenn in Stickrichtung niemand steht. Er rollt höchstens bis kurz
+ * vor den Feldrand – vorher lief er mit voller Wucht bis ins Aus.
+ */
+const kick: ActionHandler<'kick'> = (state, player, action, tools) => {
+  const dir = unit(action.dir, state.players[player].dir);
+  const stopsInside = roomAhead(state.ball.pos, dir) * T.DRAG + T.STOP_SPEED;
+  tools.emit({ type: 'pass', player });
+  return kickBall(state, player, { vel: scale(dir, Math.min(T.FREE_KICK_SPEED, stopsInside)) });
+};
+
+/** Schusskraft aus der Haltezeit der Schusstaste: Tippen schwach, ab CHARGE_FULL volle Kraft. */
+export const shotPower = (chargeSeconds: number): number =>
+  T.SHOT_SOFT + (1 - T.SHOT_SOFT) * clamp(chargeSeconds / T.CHARGE_FULL, 0, 1);
 
 const ACTION_HANDLERS: { readonly [K in Action['kind']]: ActionHandler<K> } = {
   none: (state) => state,

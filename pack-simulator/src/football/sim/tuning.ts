@@ -2,8 +2,11 @@
  * Stellschrauben des Spielgefühls. Spielerwerte wirken bewusst nur in engen Bändern,
  * damit ein höher bewertetes Team nicht automatisch gewinnt.
  */
-import { BALL_R, PLAYER_R } from './constants.ts';
+import { BALL_R, PITCH_W, PLAYER_R } from './constants.ts';
 import { skill, type PlayerSpec } from './model.ts';
+
+/** Aufstellungs- und Laufwege wachsen mit dem Feld mit (Werte unten sind für ein 100 Einheiten langes Feld gedacht). */
+const FIELD = PITCH_W / 100;
 
 // ---- Bewegung ----
 /** Grundtempo eines Feldspielers (Einheiten pro Sekunde). */
@@ -47,6 +50,11 @@ export const POST_HEIGHT = 2.6;
 export const NET_DRAG = 9;
 /** Ab dieser Höhe fliegt der Ball über die Spieler hinweg. */
 export const OVERHEAD_Z = 2;
+/**
+ * Ein hoher Pass (Abwurf, Flanke) verliert beim Aufkommen auf dem Rasen viel Tempo, statt mit voller Wucht
+ * weiterzurollen. Vorher rollte ein Abwurf über den Mitspieler hinweg bis ins Aus. Schüsse sind ausgenommen.
+ */
+export const LANDING_KEEP = 0.45;
 const PICKUP_SLACK = 0.25;
 export const PICKUP_DIST = PLAYER_R + BALL_R + PICKUP_SLACK;
 export const CONTROL_SPEED = 38;
@@ -74,13 +82,27 @@ export const LOB_TIME_MAX = 1.5;
 /** Passwahl des Menschen: Blickrichtung zählt am meisten. */
 export const AIM_WEIGHT = 40;
 export const AIM_MIN_COS = 0.25;
-export const PASS_IDEAL = 22;
+export const PASS_IDEAL = 22 * FIELD;
 export const DIST_WEIGHT = 0.4;
 export const BLOCK_PENALTY = 25;
 export const KEEPER_PENALTY = 18;
 export const LANE_WIDTH = 2.4;
 
 // ---- Schuss ----
+/**
+ * Aufgeladener Schuss: Tippen schießt schwach, Halten immer fester.
+ * Ab CHARGE_FULL Sekunden ist die volle Stärke erreicht; SHOT_SOFT ist der Anteil beim kurzen Tippen.
+ */
+export const CHARGE_FULL = 0.85;
+export const SHOT_SOFT = 0.36;
+/** Leise Schüsse sind etwas genauer als Gewaltschüsse. */
+export const SHOT_SOFT_ACCURACY = 0.6;
+/** Ball in den freien Raum: bleibt im Feld liegen, statt bis ins Aus zu rollen. */
+export const KICK_EDGE_GAP = 3;
+/** Spielt der Torwart ab, darf der Angespielte den Ball erst einmal in Ruhe annehmen. */
+export const KEEPER_RECEIVE_PROTECT = 1.2;
+/** So lange nach einem Abwurf halten sich die Gegner zurück (etwa die Flugzeit); danach wird wieder normal verteidigt. */
+export const KEEPER_THROW_CALM = 1.6;
 export const SHOT_BASE = 50;
 export const SHOT_SPAN = 14;
 export const SHOT_ERR_MIN = 0.03;
@@ -148,7 +170,7 @@ export const CATCH_POWER = 0.35;
 export const PARRY_SPEED = 0.45;
 export const PARRY_SIDE = 0.9;
 export const PARRY_LOCK = 0.45;
-export const KEEPER_THROW_IDEAL = 28;
+export const KEEPER_THROW_IDEAL = 28 * FIELD;
 export const KEEPER_THROW_OPEN = 1.5;
 export const KEEPER_THROW_DIST = 0.3;
 
@@ -163,43 +185,43 @@ export const GOAL_KICK_X = 5;
 
 // ---- Grundordnung ----
 export const KEEPER_X = 3;
-export const BACK_X = 25;
-export const MID_X = 43;
-export const FRONT_X = 62;
-export const WING_OFFSET = 17;
-export const KICKOFF_BACK_X = 24;
-export const KICKOFF_MID_X = 38;
-export const KICKOFF_WING = 13;
+export const BACK_X = 25 * FIELD;
+export const MID_X = 43 * FIELD;
+export const FRONT_X = 62 * FIELD;
+export const WING_OFFSET = 17 * FIELD;
+export const KICKOFF_BACK_X = 24 * FIELD;
+export const KICKOFF_MID_X = 38 * FIELD;
+export const KICKOFF_WING = 13 * FIELD;
 export const KICKOFF_GAP = 2;
 export const FOLLOW_X = 0.55;
 export const FOLLOW_Y = 0.3;
-export const LEAN_ATTACK = 7;
-export const LEAN_DEFEND = -5;
-export const HOME_MIN_X = 8;
-export const HOME_MAX_X = 90;
+export const LEAN_ATTACK = 7 * FIELD;
+export const LEAN_DEFEND = -5 * FIELD;
+export const HOME_MIN_X = 8 * FIELD;
+export const HOME_MAX_X = 90 * FIELD;
 export const HOME_MARGIN = 4;
 
 // ---- KI ----
 export const OPEN_CAP = 12;
 export const INTERCEPT_STEP = 0.1;
 export const INTERCEPT_SAMPLES = 24;
-export const HUMAN_FAR = 22;
+export const HUMAN_FAR = 22 * FIELD;
 /** Näher am eigenen Tor als diese Tiefe greifen die Mitspieler eines Menschen selbst an. */
-export const DANGER_ZONE = 40;
+export const DANGER_ZONE = 40 * FIELD;
 export const PRESS_LEAD = 0.06;
 export const CONTAIN_DIST = 6.5;
 export const MARK_GAP = 3.5;
 export const MARK_BLEND = 0.6;
-export const BACK_GAP = 12;
-export const BACK_MIN_X = 16;
-export const MID_AHEAD = 6;
-export const FRONT_AHEAD = 13;
-export const SUPPORT_MAX_X = 91;
+export const BACK_GAP = 12 * FIELD;
+export const BACK_MIN_X = 16 * FIELD;
+export const MID_AHEAD = 6 * FIELD;
+export const FRONT_AHEAD = 13 * FIELD;
+export const SUPPORT_MAX_X = 91 * FIELD;
 export const WOBBLE_RATE_X = 0.021;
 export const WOBBLE_RATE_Y = 0.017;
 export const WOBBLE_PHASE = 2.1;
-export const WOBBLE_X = 5;
-export const WOBBLE_Y = 6;
+export const WOBBLE_X = 5 * FIELD;
+export const WOBBLE_Y = 6 * FIELD;
 export const UNMARK_DIST = 4.5;
 export const UNMARK_SHIFT = 4;
 export const AVOID_RANGE = 10;
@@ -212,13 +234,13 @@ export const PRESSURE_DIST = 4.5;
 export const HOLD_LIMIT = 4.5;
 export const PROTECT_PASS = 0.5;
 export const PASS_OK = 8;
-export const PASS_GOOD = 16;
-export const PASS_PROGRESS = 10;
+export const PASS_GOOD = 16 * FIELD;
+export const PASS_PROGRESS = 10 * FIELD;
 export const W_PROGRESS = 0.9;
 export const W_OPEN = 1.2;
 export const W_LANE = 8;
 export const W_BLOCKED = 30;
-export const PASS_FAR = 45;
+export const PASS_FAR = 45 * FIELD;
 export const W_FAR = 15;
 export const PASS_NEAR = 8;
 export const W_NEAR = 10;
@@ -259,19 +281,19 @@ const EASY_TACKLE = -0.18;
 const EASY_KEEPER = -0.18;
 const MEDIUM_KEEPER = -0.06;
 const EASY_SHOOT_RANGE = 23;
-const EASY_PRESS_LINE = 50;
+const EASY_PRESS_LINE = 50 * FIELD;
 const MEDIUM_SPEED = 0.96;
 const MEDIUM_THINK = 0.34;
 const MEDIUM_SHOT_ERROR = 1.5;
 const MEDIUM_PASS_EAGER = 0.18;
 const MEDIUM_TACKLE = 0;
 const MEDIUM_SHOOT_RANGE = 29;
-const MEDIUM_PRESS_LINE = 80;
+const MEDIUM_PRESS_LINE = 80 * FIELD;
 const HARD_THINK = 0.2;
 const HARD_PASS_EAGER = 0.28;
 const HARD_TACKLE = 0.08;
 const HARD_SHOOT_RANGE = 32;
-const HARD_PRESS_LINE = 100;
+const HARD_PRESS_LINE = 100 * FIELD;
 
 /** Index = Schwierigkeit (0 Leicht, 1 Mittel, 2 Schwer). */
 export const AI_LEVELS: readonly AiTuning[] = Object.freeze([

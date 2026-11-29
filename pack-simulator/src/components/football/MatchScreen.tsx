@@ -201,7 +201,7 @@ export const MatchScreen = ({ driver, muted, online, notice, statusLabel, onEnde
   const theirs = meta.teams[meta.myTeam ? 0 : 1];
 
   return (
-    <div className="fb-match" ref={rootRef} data-ball={hud?.ball} data-phase={hud?.phase} onPointerDown={() => audioRef.current?.unlock()}>
+    <div className="fb-match" ref={rootRef} data-ball={hud?.ball} data-phase={hud?.phase} data-charge={hud?.charge ?? 0} onPointerDown={() => audioRef.current?.unlock()}>
       <header className="fb-hud">
         {/* pointerup zusätzlich zu click: Direkt nach einer Wischbewegung unterdrücken Browser den Klick eines Tipps. */}
         <button type="button" className="fb-hud-btn" onClick={() => setPaused(true)} onPointerUp={() => setPaused(true)} aria-label="Pause">⏸</button>
@@ -244,7 +244,7 @@ export const MatchScreen = ({ driver, muted, online, notice, statusLabel, onEnde
         <div className="fb-buttons">
           <button type="button" tabIndex={-1} className="fb-action fb-action-swap" ref={swapRef}>{hud?.swapLabel ?? 'Wechsel'}</button>
           <button type="button" tabIndex={-1} className="fb-action fb-action-pass" ref={passRef}>Pass</button>
-          <button type="button" tabIndex={-1} className="fb-action fb-action-shoot" ref={shootRef}>Schuss</button>
+          <button type="button" tabIndex={-1} className="fb-action fb-action-shoot" ref={shootRef}>Schuss<small className="fb-action-hint">halten</small></button>
         </div>
       </div>
 
@@ -253,7 +253,8 @@ export const MatchScreen = ({ driver, muted, online, notice, statusLabel, onEnde
           <p className="modal-text">
             {online ? 'Online läuft das Spiel weiter, während dieses Menü offen ist.' : 'Das Spiel ist angehalten.'}
           </p>
-          <p className="fb-keys">Tastatur: WASD/Pfeile laufen · J oder Leertaste Pass · K Schuss · L Wechsel/Ball holen · P Pause</p>
+          <p className="fb-keys">Schuss: kurz tippen = schwach, halten = fester (Balken über dem Spieler), Schuss beim Loslassen.</p>
+          <p className="fb-keys">Tastatur: WASD/Pfeile laufen · J oder Leertaste Pass · K Schuss halten · L Wechsel/Ball holen · P Pause</p>
           <div className="modal-actions">
             <button type="button" className="btn btn-primary" onClick={() => setPaused(false)}>Weiter</button>
             <button type="button" className="btn btn-danger" onClick={onQuit}>Spiel beenden</button>

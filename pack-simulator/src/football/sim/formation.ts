@@ -132,6 +132,7 @@ export const createMatch = (config: MatchConfig): MatchState => {
     ball: looseBall(CENTER),
     controlled: [NONE, NONE],
     prevButtons: [0, 0],
+    charge: [0, 0],
     restart: { kind: RestartKind.Kickoff, team: 0 },
     goals: [],
     stats: { shots: [0, 0], saves: [0, 0], passes: [0, 0], possession: [0, 0] },

@@ -18,7 +18,8 @@ const TRIALS = 60;
 const SEED_STEP = 7919;
 const STRONG_KEEPER = 95;
 const WEAK_KEEPER = 40;
-const SHOT_FROM_X = 74;
+/** Schuss aus 26 Einheiten Entfernung zur Torlinie (unabhängig von der Feldgröße). */
+const SHOT_FROM_X = PITCH_W - 26;
 const SHOT_SPEED = 54;
 const SHOT_DRIFT = 4;
 const SHOT_WATCH = seconds(1);

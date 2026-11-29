@@ -131,3 +131,5 @@
   .fb-stick-base.is-active { visibility: visible; }
   .fb-buttons { opacity: 0.6; }
 }
+
+.fb-action-hint { display: block; font-size: 0.62rem; font-weight: 700; opacity: 0.75; letter-spacing: 0.5px; }

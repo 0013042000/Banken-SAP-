@@ -3,7 +3,7 @@ import { DT, HALF, KICKOFF_AFTER_GOAL, NONE } from './constants.ts';
 import { applyAction, IDLE, resolveTackles } from './actions.ts';
 import { stay, type Intent } from './ai.ts';
 import { moveBall, settleInNet } from './ball.ts';
-import { buttonsOf, computeIntents, pressedNow, updateControl, type Inputs } from './control.ts';
+import { buttonsOf, computeIntents, nextCharge, pressedNow, releasedNow, updateControl, type Inputs } from './control.ts';
 import { clampToPitch, kickoffState } from './formation.ts';
 import {
   ALL_PLAYERS, attackSign, bumpPair, isKeeper, Phase, skill, specOf, TEAM_IDS, teamOf,
@@ -112,14 +112,17 @@ const tickClock = (state: MatchState, tools: StepTools): MatchState => {
 
 const playStep: PhaseStep = (state, inputs, tools) => {
   const pressed: Pair = [pressedNow(inputs[0], state.prevButtons[0]), pressedNow(inputs[1], state.prevButtons[1])];
+  const released: Pair = [releasedNow(inputs[0], state.prevButtons[0]), releasedNow(inputs[1], state.prevButtons[1])];
   const timed = tickTimers(state, tools.dt);
   const controlled = TEAM_IDS.reduce((acc, team) => updateControl(acc, team, pressed[team], tools), timed);
-  const intents = computeIntents(controlled, inputs, pressed, tools);
+  const intents = computeIntents(controlled, inputs, pressed, released, tools);
   const owner = controlled.ball.owner;
   const acted = applyAction(controlled, owner === NONE ? IDLE : intents[owner].act, tools);
   const moved = movePlayers(acted, intents, tools.dt);
   const fought = resolveTackles(moved, tools);
-  return tickClock(countPossession(moveBall(fought, tools)), tools);
+  const ticked = tickClock(countPossession(moveBall(fought, tools)), tools);
+  // Haltezeit nach dem Schritt: Wer jetzt (noch) den Ball hat und die Taste hält, lädt weiter auf.
+  return { ...ticked, charge: nextCharge({ ...ticked, charge: state.charge }, inputs, tools.dt) };
 };
 
 /** Anstoß- und Neustartpause: alle stehen, danach gibt der Pfiff das Spiel frei. */
@@ -158,8 +161,11 @@ export const step = (state: MatchState, inputs: InputsByTeam, dt: number = DT): 
   const events: SimEvent[] = [];
   const tools: StepTools = { rng, emit: (event) => { events.push(event); }, dt };
   const next = PHASE_STEPS[state.phase](state, clean, tools);
+  const playing = next.phase === Phase.Play && state.phase === Phase.Play;
   return {
     ...next,
+    // Außerhalb des laufenden Spiels (Anstoß, Tor, Neustart) wird kein Schuss aufgeladen.
+    charge: playing ? next.charge : [0, 0],
     tick: state.tick + 1,
     rng: rng.state(),
     events,
