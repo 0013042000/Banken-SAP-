@@ -1,6 +1,9 @@
 /**
  * Aufgaben des Rundgangs. Jede Aufgabe beobachtet das laufende Spiel (Bilder und Ereignisse) und meldet,
  * wie weit sie erfüllt ist. So muss man jede Neuerung wirklich selbst ausführen, statt nur darüber zu lesen.
+ *
+ * Der Rundgang läuft von selbst weiter: Jede Aufgabe hat ein Zeitfenster. Geht der Ball verloren, wird die
+ * Spielsituation neu gestellt, damit die kurze Zeit fürs Ausprobieren reicht und nicht fürs Hinterherlaufen draufgeht.
  */
 import {
   BOX_DEPTH, BOX_HALF, CENTER, NONE, Phase, PITCH_W, isKeeper, teamOf,
@@ -8,7 +11,8 @@ import {
 } from '../football/sim/index.ts';
 
 export type MissionId = 'feld' | 'abwurf' | 'schuss' | 'tor';
-export type MissionStatus = 'running' | 'done' | 'failed';
+/** 'timeout' = Zeitfenster abgelaufen, ohne dass alles erfüllt wurde. */
+export type MissionStatus = 'running' | 'done' | 'timeout';
 
 export interface MissionCheck {
   readonly label: string;
@@ -18,6 +22,10 @@ export interface MissionCheck {
 /** Was sich eine Aufgabe über mehrere Bilder merkt. */
 interface Memo {
   readonly seconds: number;
+  /** Sekunden im laufenden Spiel (ohne Anstoß-Countdown, Jubel und Unterbrechungen) – daran hängt das Zeitfenster. */
+  readonly playSeconds: number;
+  /** So lange hat gerade der Gegner den Ball oder das Spiel ist unterbrochen. */
+  readonly away: number;
   /** Ladestärke (0–1) im vorigen Bild. */
   readonly lastCharge: number;
   readonly soft: boolean;
@@ -35,6 +43,10 @@ export interface MissionProgress {
   readonly checks: readonly MissionCheck[];
   /** Sekunden seit Beginn der Aufgabe (Spielzeit). */
   readonly seconds: number;
+  /** Anteil des verbrauchten Zeitfensters (0–1) für die Anzeige. */
+  readonly used: number;
+  /** In diesem Schritt soll die Spielsituation neu gestellt werden (Ball verloren oder im Aus). */
+  readonly restage: boolean;
   readonly memo: Memo;
 }
 
@@ -49,8 +61,6 @@ export interface MissionInput {
 export interface MissionText {
   readonly title: string;
   readonly task: string;
-  /** Hinweis, falls es nicht klappt. */
-  readonly retry: string;
 }
 
 /** Tippen: so wenig Ladung gilt als „nur getippt“. Voll: ab hier ist der Balken rot. */
@@ -58,32 +68,22 @@ export const SOFT_BELOW = 0.3;
 export const HARD_FROM = 0.8;
 /** So lange muss der Ball nach dem Abwurf in den eigenen Reihen bleiben. */
 export const KEEP_SECONDS = 1.8;
+/** Zeitfenster je Aufgabe in Sekunden laufenden Spiels. */
+export const MISSION_SECONDS = 30;
+
+/** Nach so vielen Sekunden ohne Ball wird die Situation neu gestellt. */
+const RESTAGE_AFTER: Readonly<Record<MissionId, number>> = { feld: 2, abwurf: 0.4, schuss: 1, tor: 1.2 };
 
 export const MISSION_TEXT: Readonly<Record<MissionId, MissionText>> = {
-  feld: {
-    title: 'Großes Feld',
-    task: 'Lauf mit dem Ball bis in den gegnerischen Strafraum.',
-    retry: 'Ball verloren? Hol ihn dir mit „Wechsel“ zurück und lauf weiter.',
-  },
-  abwurf: {
-    title: 'Abwurf vom Torwart',
-    task: 'Dein Torwart wirft ab. Nimm den Ball an und behalte ihn.',
-    retry: 'Der Ball ging verloren. Lauf dem Abwurf entgegen und dreh dann vom Gegner weg.',
-  },
-  schuss: {
-    title: 'Schuss aufladen',
-    task: 'Schieß einmal nur getippt und einmal voll aufgeladen.',
-    retry: 'Für den festen Schuss die Taste halten, bis der Balken rot ist, dann loslassen.',
-  },
-  tor: {
-    title: 'Tor und Wiederholung',
-    task: 'Schieß ein Tor und schau dir Jubel und Wiederholung an.',
-    retry: 'Lauf nah ans Tor und lade den Schuss voll auf.',
-  },
+  feld: { title: 'Großes Feld', task: 'Lauf mit dem Ball bis in den gegnerischen Strafraum.' },
+  abwurf: { title: 'Abwurf vom Torwart', task: 'Dein Torwart wirft ab. Nimm den Ball an und lauf los.' },
+  schuss: { title: 'Schuss aufladen', task: 'Schieß einmal nur getippt und einmal voll aufgeladen.' },
+  tor: { title: 'Tor und Wiederholung', task: 'Schieß ein Tor und schau dir die Wiederholung an.' },
 };
 
 const EMPTY: Memo = Object.freeze({
-  seconds: 0, lastCharge: 0, soft: false, hard: false, thrown: false, received: false, kept: 0, inBox: false, scored: false, restarted: false,
+  seconds: 0, playSeconds: 0, away: 0, lastCharge: 0, soft: false, hard: false, thrown: false, received: false, kept: 0,
+  inBox: false, scored: false, restarted: false,
 });
 
 const mineHasBall = (frame: Frame, myTeam: TeamId): boolean => frame.ball.owner !== NONE && teamOf(frame.ball.owner) === myTeam;
@@ -104,7 +104,7 @@ const CHECKS: Readonly<Record<MissionId, (memo: Memo) => readonly MissionCheck[]
   abwurf: (memo) => [
     { label: 'Torwart wirft ab', done: memo.thrown },
     { label: 'Ball angenommen', done: memo.received },
-    { label: 'Ball behalten', done: memo.kept >= KEEP_SECONDS },
+    { label: 'Losgelaufen', done: memo.kept >= KEEP_SECONDS },
   ],
   schuss: (memo) => [
     { label: 'Nur getippt', done: memo.soft },
@@ -112,7 +112,7 @@ const CHECKS: Readonly<Record<MissionId, (memo: Memo) => readonly MissionCheck[]
   ],
   tor: (memo) => [
     { label: 'Tor geschossen', done: memo.scored },
-    { label: 'Jubel und Wiederholung gesehen', done: memo.scored && memo.restarted },
+    { label: 'Wiederholung gesehen', done: memo.scored && memo.restarted },
   ],
 };
 
@@ -145,19 +145,32 @@ const STEPS: Readonly<Record<MissionId, (memo: Memo, input: MissionInput) => Mem
   },
 };
 
-/** Gescheitert ist nur der Abwurf: wenn der Gegner den Ball erobert oder er ins Aus geht, bevor er sicher ist. */
-const failed = (id: MissionId, memo: Memo, { frame, myTeam }: MissionInput): boolean =>
-  id === 'abwurf' && memo.thrown && memo.kept < KEEP_SECONDS && (theirsHasBall(frame, myTeam) || frame.phase === Phase.Restart);
+/** Ball beim Gegner oder Spiel unterbrochen: Diese Zeit zählt bis zum Neustellen der Situation. */
+const isAway = ({ frame, myTeam }: MissionInput): boolean => theirsHasBall(frame, myTeam) || frame.phase === Phase.Restart;
 
-const progress = (id: MissionId, memo: Memo, status: MissionStatus): MissionProgress =>
-  ({ status, checks: CHECKS[id](memo), seconds: memo.seconds, memo });
+/** Nach einem Fehlversuch beim Abwurf beginnt die Aufgabe von vorn; die anderen Aufgaben behalten ihre Teilerfolge. */
+const afterRestage = (id: MissionId, memo: Memo): Memo =>
+  (id === 'abwurf' ? { ...memo, away: 0, thrown: false, received: false, kept: 0 } : { ...memo, away: 0 });
 
-export const startMission = (id: MissionId): MissionProgress => progress(id, EMPTY, 'running');
+const progress = (id: MissionId, memo: Memo, status: MissionStatus, restage: boolean): MissionProgress => ({
+  status, checks: CHECKS[id](memo), seconds: memo.seconds, used: Math.min(1, memo.playSeconds / MISSION_SECONDS), restage, memo,
+});
+
+export const startMission = (id: MissionId): MissionProgress => progress(id, EMPTY, 'running', false);
 
 export const advanceMission = (id: MissionId, previous: MissionProgress, input: MissionInput): MissionProgress => {
-  if (previous.status !== 'running') return previous;
-  const memo: Memo = { ...STEPS[id](previous.memo, input), seconds: previous.memo.seconds + input.dt };
-  const checks = CHECKS[id](memo);
-  if (checks.every((check) => check.done)) return progress(id, memo, 'done');
-  return progress(id, memo, failed(id, memo, input) ? 'failed' : 'running');
+  if (previous.status !== 'running') return { ...previous, restage: false };
+  const stepped = STEPS[id](previous.memo, input);
+  const playing = input.frame.phase === Phase.Play;
+  const memo: Memo = {
+    ...stepped,
+    seconds: stepped.seconds + input.dt,
+    playSeconds: stepped.playSeconds + (playing ? input.dt : 0),
+    away: isAway(input) ? stepped.away + input.dt : 0,
+  };
+  if (CHECKS[id](memo).every((check) => check.done)) return progress(id, memo, 'done', false);
+  // Wer schon getroffen hat, darf Jubel und Wiederholung zu Ende sehen, auch wenn das Zeitfenster dabei abläuft.
+  if (memo.playSeconds >= MISSION_SECONDS && !memo.scored) return progress(id, memo, 'timeout', false);
+  const restage = memo.away >= RESTAGE_AFTER[id] && !memo.scored;
+  return progress(id, restage ? afterRestage(id, memo) : memo, 'running', restage);
 };

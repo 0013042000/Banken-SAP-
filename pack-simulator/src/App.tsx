@@ -17,7 +17,7 @@ import { DraftHub } from './components/draft/DraftHub';
 import { PlayHub } from './components/football/PlayHub';
 import { Tour } from './components/tour/Tour';
 import { TOUR_STEPS } from './tour/steps';
-import { loadTour, ratedCount } from './tour/storage';
+import { loadTour, playedCount } from './tour/storage';
 import { Credits } from './components/Credits';
 import { PacksHub, type PacksView } from './components/PacksHub';
 import { SettingsSheet } from './components/SettingsSheet';
@@ -38,9 +38,9 @@ const ownedSet = (c: Coll): Set<string> => new Set(Object.keys(c).filter((id) =>
 /** Kurzer Stand des Rundgangs für die Karte im Bereich „Spielen“. */
 const tourLabel = (): string => {
   const tour = loadTour();
-  if (tour.finished) return 'Abgeschlossen · Feedback ansehen oder neu starten';
-  if (!tour.started) return 'Vier Stationen: vorher ansehen, ausprobieren, bewerten';
-  return `${ratedCount(tour)} von ${TOUR_STEPS.length} Stationen bewertet · weitermachen`;
+  if (tour.finished) return 'Abgeschlossen · Feedback ansehen oder nochmal starten';
+  if (!tour.started) return 'Fünf kurze Schritte: vorher ansehen, spielen, bewerten';
+  return `Schritt ${Math.min(playedCount(tour), TOUR_STEPS.length) + 1} von ${TOUR_STEPS.length + 1} · weitermachen`;
 };
 
 export default function App(): ReactElement {

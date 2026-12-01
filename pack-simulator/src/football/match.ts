@@ -27,6 +27,8 @@ export interface MatchDriver {
 export interface LocalMatch extends MatchDriver {
   readonly score: () => Pair;
   readonly goals: () => readonly GoalRecord[];
+  /** Stellt mitten im Spiel eine neue Lage her (Aufgaben des Rundgangs); Spielstand und Uhr bleiben. */
+  readonly restage: (arrange: (state: MatchState) => MatchState) => void;
 }
 
 export interface ScorerLine {
@@ -112,6 +114,11 @@ export const createLocalMatch = (config: MatchConfig, myTeam: TeamId, prepare?: 
       return drained;
     },
     setPaused: (next: boolean): void => { paused = next; },
+    restage: (arrange): void => {
+      state = arrange({ ...state, events: [] });
+      current = frameOf(state);
+      previous = current;
+    },
     score: (): Pair => state.score,
     goals: (): readonly GoalRecord[] => state.goals,
   };

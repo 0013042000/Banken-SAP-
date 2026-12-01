@@ -154,15 +154,25 @@
   .fb-buttons { opacity: 0.7; }
 }
 
-/* Aufgabe aus dem Rundgang: steht über dem Feld, bis sie erfüllt ist */
-.fb-mission { position: absolute; z-index: 3; top: calc(54px + var(--sat)); left: 50%; transform: translateX(-50%); width: min(92%, 380px); padding: 7px 10px; border-radius: 10px; background: rgba(8,13,28,0.84); border: 1px solid rgba(255,210,63,0.75); pointer-events: none; display: flex; flex-direction: column; gap: 4px; }
-.fb-mission strong { font-size: 0.8rem; line-height: 1.25; }
-.fb-mission ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 0.74rem; font-weight: 700; color: rgba(255,255,255,0.75); }
+/* Aufgabe aus dem Rundgang: steht über dem Feld, darunter läuft das Zeitfenster ab */
+.fb-mission { position: absolute; z-index: 3; top: calc(54px + var(--sat)); left: 50%; transform: translateX(-50%); width: min(92%, 390px); padding: 8px 11px 9px; border-radius: 12px; background: rgba(8,13,28,0.86); border: 1px solid rgba(255,210,63,0.7); box-shadow: 0 6px 20px rgba(0,0,0,0.4); pointer-events: none; display: flex; flex-direction: column; gap: 4px; overflow: hidden; }
+.fb-mission-tag { font-size: 0.64rem; font-weight: 900; letter-spacing: 1.4px; text-transform: uppercase; color: #ffd23f; }
+.fb-mission strong { font-size: 0.82rem; line-height: 1.25; }
+.fb-mission ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 3px 10px; font-size: 0.73rem; font-weight: 700; color: rgba(255,255,255,0.7); }
 .fb-mission li.is-done { color: #7dffa8; }
+.fb-mission-time { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,0.12); }
+.fb-mission-time i { display: block; width: 100%; height: 100%; background: linear-gradient(90deg, #ff5a36, #ffd23f 45%, #3ddc84); transition: width 0.25s linear; }
 .fb-match[data-view='behind'] .fb-mission { left: auto; right: max(10px, env(safe-area-inset-right, 0px)); transform: none; width: calc(100% - 104px); }
-.fb-mission-end { position: absolute; inset: 0; z-index: 7; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; background: rgba(5,9,20,0.72); text-align: center; }
-.fb-mission-end strong { font-size: clamp(2.2rem, 10vw, 3.6rem); font-weight: 900; font-style: italic; color: #ffd23f; text-shadow: 0 4px 0 rgba(8,13,28,0.85); }
-.fb-mission-end p { margin: 0; max-width: 26em; font-weight: 700; line-height: 1.4; }
+.fb-mission-end { position: absolute; inset: 0; z-index: 7; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 20px; background: radial-gradient(circle at 50% 45%, rgba(20,60,40,0.82), rgba(5,9,20,0.86) 70%); text-align: center; animation: fb-fade 0.3s ease-out; }
+.fb-mission-end[data-status='timeout'] { background: radial-gradient(circle at 50% 45%, rgba(40,48,80,0.84), rgba(5,9,20,0.88) 70%); }
+.fb-mission-mark { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; font-size: 2.6rem; font-weight: 900; background: #2fbf71; color: #04130a; box-shadow: 0 0 0 10px rgba(47,191,113,0.22), 0 0 40px rgba(47,191,113,0.55); animation: fb-pop 0.5s cubic-bezier(0.2, 1.6, 0.4, 1); }
+.fb-mission-end[data-status='timeout'] .fb-mission-mark { background: #f5c542; color: #1a1200; box-shadow: 0 0 0 10px rgba(245,197,66,0.2); }
+.fb-mission-end strong { font-size: clamp(2.2rem, 10vw, 3.4rem); font-weight: 900; font-style: italic; color: #fff; text-shadow: 0 4px 0 rgba(8,13,28,0.85); }
+.fb-mission-end p { margin: 0; max-width: 24em; font-weight: 700; line-height: 1.4; }
+.fb-mission-next { font-size: 0.8rem; font-weight: 700; color: rgba(255,255,255,0.65); }
+@keyframes fb-pop { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: scale(1); } }
+/* Der Hintergrund blendet nur ein; skaliert würde er während der Bewegung den Rand nicht abdecken. */
+@keyframes fb-fade { from { opacity: 0; } to { opacity: 1; } }
 
 /* Wiederholung nach einem Tor */
 .fb-replay { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; padding: calc(58px + var(--sat)) 12px calc(18px + var(--sab)); border: 0; background: linear-gradient(180deg, rgba(0,0,0,0.28), transparent 22%, transparent 78%, rgba(0,0,0,0.34)); color: #fff; text-align: left; }

@@ -13,10 +13,9 @@ const MAX_STARS = 5;
 
 const tried = (result: StepResult): string => {
   if (result.outcome === 'skipped') return 'Aufgabe übersprungen';
+  if (result.outcome === 'timeout') return 'Ausprobiert, Aufgabe in der Zeit nicht geschafft';
   if (result.outcome !== 'done') return 'Aufgabe nicht gespielt';
-  const time = result.seconds === null ? '' : ` in ${Math.round(result.seconds)} s`;
-  const tries = result.tries > 1 ? `, ${result.tries} Versuche` : '';
-  return `Aufgabe geschafft${time}${tries}`;
+  return `Aufgabe geschafft${result.seconds === null ? '' : ` in ${Math.round(result.seconds)} s`}`;
 };
 
 const stepLines = (state: TourState): readonly string[] => TOUR_STEPS.flatMap((step, index) => {

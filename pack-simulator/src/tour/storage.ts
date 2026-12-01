@@ -3,11 +3,12 @@ import type { MissionId } from './missions.ts';
 import { TOUR_STEPS } from './steps.ts';
 
 /** Kennung dieses Rundgangs. Ein neuer Rundgang (neue Änderungen) bekommt eine neue Kennung und beginnt von vorn. */
-export const TOUR_RELEASE = 'r3-stadion';
+export const TOUR_RELEASE = 'r4-ablauf';
 const KEY = 'fps.tour.v1';
 
 export type Rating = 'top' | 'gut' | 'gleich' | 'schlechter';
-export type Outcome = 'done' | 'skipped';
+/** 'timeout' = ausprobiert, aber im Zeitfenster nicht alles geschafft. */
+export type Outcome = 'done' | 'timeout' | 'skipped';
 
 export interface StepResult {
   readonly outcome: Outcome | null;
@@ -29,7 +30,7 @@ export interface TourState {
 }
 
 export const RATINGS: readonly Rating[] = ['top', 'gut', 'gleich', 'schlechter'];
-const OUTCOMES: readonly (Outcome | null)[] = ['done', 'skipped', null];
+const OUTCOMES: readonly (Outcome | null)[] = ['done', 'timeout', 'skipped', null];
 const MAX_STARS = 5;
 export const NOTE_MAX = 300;
 
@@ -88,10 +89,11 @@ export const saveTour = (state: TourState): void => {
   }
 };
 
-/** Erste Station, die noch nicht bewertet ist; nach der letzten folgt der Abschluss. */
+/** Erste Station, die noch nicht gespielt wurde; nach der letzten folgt die Bewertung. */
 export const nextStepIndex = (state: TourState): number => {
-  const index = TOUR_STEPS.findIndex((step) => state.results[step.id].rating === null);
+  const index = TOUR_STEPS.findIndex((step) => state.results[step.id].outcome === null);
   return index < 0 ? TOUR_STEPS.length : index;
 };
 
+export const playedCount = (state: TourState): number => TOUR_STEPS.filter((step) => state.results[step.id].outcome !== null).length;
 export const ratedCount = (state: TourState): number => TOUR_STEPS.filter((step) => state.results[step.id].rating !== null).length;

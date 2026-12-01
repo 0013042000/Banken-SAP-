@@ -27,13 +27,18 @@ interface Props {
   readonly onQuit: () => void;
   /** Aufgabe aus dem Rundgang: wird über dem Feld angezeigt und am laufenden Spiel geprüft. */
   readonly mission?: MissionId | null;
+  /** Kurze Zeile über der Aufgabe, z. B. „Schritt 2 von 5“. */
+  readonly missionTag?: string;
+  /** Wird kurz nach Erfolg oder Ablauf der Zeit von selbst aufgerufen – der Rundgang läuft ohne Tippen weiter. */
   readonly onMission?: (outcome: MissionOutcome) => void;
+  /** Ball verloren: Die Aufgabe bittet darum, ihre Spielsituation neu zu stellen. */
+  readonly onRestage?: () => void;
 }
 
-/** Ausgang einer Aufgabe: geschafft (mit Spielsekunden), nochmal versuchen oder übersprungen. */
+/** Ausgang einer Aufgabe: geschafft (mit Spielsekunden), Zeit abgelaufen oder übersprungen. */
 export type MissionOutcome =
   | { readonly kind: 'done'; readonly seconds: number }
-  | { readonly kind: 'retry' }
+  | { readonly kind: 'timeout' }
   | { readonly kind: 'skip' };
 
 /** Ein Bild der letzten Sekunden samt seiner Ereignisse, für die Wiederholung nach einem Tor. */
@@ -61,6 +66,8 @@ const REPLAY_RATE = 0.5;
 const REPLAY_AFTER_MS = 1100;
 const MS = 1000;
 const CROWD_EVERY = 8;
+/** So lange steht „Geschafft!“ bzw. „Zeit um“, bevor es von selbst weitergeht. */
+const MISSION_RESULT_MS = 2000;
 
 /** Stimmung: je näher der Ball an einem der Tore, desto lauter das Publikum. */
 const excitement = (frame: Frame): number => {
@@ -106,7 +113,9 @@ const lookOfCard = (cardId: string): PlayerLook => {
   return { skin: look.skin, hair: look.hairColor, bald: look.hair === 'glatze' };
 };
 
-export const MatchScreen = ({ driver, muted, online, notice, statusLabel, onEnded, onQuit, mission = null, onMission }: Props): ReactElement => {
+export const MatchScreen = ({
+  driver, muted, online, notice, statusLabel, onEnded, onQuit, mission = null, missionTag, onMission, onRestage,
+}: Props): ReactElement => {
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const radarRef = useRef<HTMLCanvasElement>(null);
@@ -132,6 +141,13 @@ export const MatchScreen = ({ driver, muted, online, notice, statusLabel, onEnde
   const [replaying, setReplaying] = useState(false);
   const [task, setTask] = useState<MissionProgress | null>(() => (mission ? startMission(mission) : null));
   const skipReplayRef = useRef(false);
+  const timeBarRef = useRef<HTMLElement>(null);
+  const missionRef = useRef(onMission);
+  const restageRef = useRef(onRestage);
+  useEffect(() => {
+    missionRef.current = onMission;
+    restageRef.current = onRestage;
+  }, [onMission, onRestage]);
   const [fullscreen, setFullscreen] = useState(false);
   const [canFullscreen] = useState(() => document.fullscreenEnabled);
 
@@ -249,6 +265,7 @@ export const MatchScreen = ({ driver, muted, online, notice, statusLabel, onEnde
     let progress: MissionProgress | null = mission ? startMission(mission) : null;
     let lastTick: number | null = null;
     let frameCount = 0;
+    let missionTimer: ReturnType<typeof setTimeout> | null = null;
 
     /** Zeichnet die Aufnahme der letzten Sekunden noch einmal ab, langsamer und aus anderer Kamera. */
     const showReplay = (running: Replay, now: number, view: RenderView): void => {
@@ -294,7 +311,13 @@ export const MatchScreen = ({ driver, muted, online, notice, statusLabel, onEnde
       const changed = !sameChecks(progress, next);
       progress = next;
       if (changed) setTask(next);
-      if (next.status !== 'running') driver.setPaused(true);
+      timeBarRef.current?.style.setProperty('width', `${Math.round((1 - next.used) * PERCENT)}%`);
+      if (next.restage) restageRef.current?.();
+      if (next.status === 'running') return;
+      // Erfolg oder Zeit um: kurz anzeigen, dann läuft der Rundgang von selbst weiter.
+      driver.setPaused(true);
+      const outcome: MissionOutcome = next.status === 'done' ? { kind: 'done', seconds: next.seconds } : { kind: 'timeout' };
+      missionTimer = setTimeout(() => missionRef.current?.(outcome), MISSION_RESULT_MS / speed);
     };
 
     const loop = (now: number): void => {
@@ -350,6 +373,7 @@ export const MatchScreen = ({ driver, muted, online, notice, statusLabel, onEnde
       disposed = true;
       cancelAnimationFrame(raf);
       if (endTimer !== null) clearTimeout(endTimer);
+      if (missionTimer !== null) clearTimeout(missionTimer);
       observer.disconnect();
       input.dispose();
       renderer?.dispose();
@@ -423,12 +447,14 @@ export const MatchScreen = ({ driver, muted, online, notice, statusLabel, onEnde
 
       {mission && task && (
         <div className="fb-mission" data-testid="fb-mission" data-status={task.status}>
-          <strong>Aufgabe: {MISSION_TEXT[mission].task}</strong>
+          {missionTag && <span className="fb-mission-tag">{missionTag}</span>}
+          <strong>{MISSION_TEXT[mission].task}</strong>
           <ul>
             {task.checks.map((check) => (
               <li key={check.label} className={check.done ? 'is-done' : ''}>{check.done ? '✔' : '○'} {check.label}</li>
             ))}
           </ul>
+          <span className="fb-mission-time" aria-hidden="true"><i ref={timeBarRef} /></span>
         </div>
       )}
       {replaying && (
@@ -438,12 +464,11 @@ export const MatchScreen = ({ driver, muted, online, notice, statusLabel, onEnde
         </button>
       )}
       {mission && task && task.status !== 'running' && !replaying && (
-        <div className="fb-mission-end" data-testid="fb-mission-end" role="dialog" aria-label="Aufgabe beendet">
-          <strong>{task.status === 'done' ? 'Geschafft!' : 'Fast!'}</strong>
-          <p>{task.status === 'done' ? MISSION_TEXT[mission].title : MISSION_TEXT[mission].retry}</p>
-          {task.status === 'done'
-            ? <button type="button" className="btn btn-primary btn-big" onClick={() => onMission?.({ kind: 'done', seconds: task.seconds })}>Weiter</button>
-            : <button type="button" className="btn btn-primary btn-big" onClick={() => onMission?.({ kind: 'retry' })}>Nochmal versuchen</button>}
+        <div className="fb-mission-end" data-testid="fb-mission-end" data-status={task.status} role="status">
+          <span className="fb-mission-mark" aria-hidden="true">{task.status === 'done' ? '✔' : '⏱'}</span>
+          <strong>{task.status === 'done' ? 'Geschafft!' : 'Zeit um'}</strong>
+          <p>{task.status === 'done' ? MISSION_TEXT[mission].title : 'Macht nichts. Du hast gesehen, wie es jetzt ist.'}</p>
+          <span className="fb-mission-next">Gleich geht es weiter …</span>
         </div>
       )}
 

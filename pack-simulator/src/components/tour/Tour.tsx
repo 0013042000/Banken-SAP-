@@ -1,14 +1,14 @@
-import { useMemo, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react';
 import '../../football/football.css';
 import { bestFive, opponentName, pickOpponents, QUICK_SQUAD, selectedPlayers, toTeam } from '../../football/lineup';
 import { createLocalMatch, type LocalMatch } from '../../football/match';
-import type { MatchConfig, MatchState } from '../../football/sim/index.ts';
+import type { MatchConfig } from '../../football/sim/index.ts';
 import type { MissionId } from '../../tour/missions';
-import { keeperHasBall } from '../../tour/scenario';
+import { SCENES } from '../../tour/scenario';
 import { TOUR_STEPS, type TourStep } from '../../tour/steps';
 import {
   freshTour, loadTour, nextStepIndex, NOTE_MAX, RATINGS, saveTour,
-  type Rating, type StepResult, type TourState,
+  type Outcome, type Rating, type StepResult, type TourState,
 } from '../../tour/storage';
 import { feedbackText, RATING_ICON, RATING_LABEL } from '../../tour/summary';
 import { MatchScreen, type MissionOutcome } from '../football/MatchScreen';
@@ -21,7 +21,7 @@ interface Props {
   readonly onClose: () => void;
 }
 
-type Stage = 'intro' | 'compare' | 'play' | 'rate' | 'final';
+type Stage = 'intro' | 'compare' | 'play' | 'final';
 
 interface Attempt {
   readonly serial: number;
@@ -29,29 +29,39 @@ interface Attempt {
 }
 
 const EASY = 0;
-const MISSION_SECONDS = 300;
+/** Länger als jedes Zeitfenster einer Aufgabe: Die Spieluhr soll den Rundgang nie beenden. */
+const MATCH_SECONDS = 300;
 const MAX_SEED = 2_147_483_647;
 const STARS = [1, 2, 3, 4, 5] as const;
 const COPIED_MS = 2500;
+/** So lange steht die Vorher-Karte, bevor das Spiel von selbst beginnt. */
+const COMPARE_MS = 9000;
+const TOTAL_STEPS = TOUR_STEPS.length + 1;
+const OUTCOME_OF: Readonly<Record<MissionOutcome['kind'], Outcome>> = { done: 'done', timeout: 'timeout', skip: 'skipped' };
+
+/**
+ * In der Tor-Station steht ein schwacher Torwart im Tor: Dort soll man Tor, Jubel und Wiederholung sicher zu sehen
+ * bekommen. Beim Aufladen bleibt der Torwart normal stark, sonst gingen sogar getippte Schüsse rein.
+ */
+const WEAK_KEEPER = 40;
+const WEAK_KEEPER_FOR: readonly MissionId[] = ['tor'];
 
 /** Aufgaben laufen mit der eingebauten Auswahl gegen einen leichten Gegner: Es geht um die Neuerung, nicht ums Gewinnen. */
-const missionConfig = (): MatchConfig => {
+const missionConfig = (id: MissionId): MatchConfig => {
   const five = selectedPlayers(QUICK_SQUAD.players, bestFive(QUICK_SQUAD.players)) ?? QUICK_SQUAD.players.slice(0, 5);
   const mine = toTeam('Deine Elf', five);
-  const theirs = toTeam(opponentName(Math.random), pickOpponents(five, EASY, Math.random));
+  const opponents = toTeam(opponentName(Math.random), pickOpponents(five, EASY, Math.random));
+  const weak = WEAK_KEEPER_FOR.includes(id);
+  const theirs = { ...opponents, players: opponents.players.map((spec, slot) => (weak && slot === 0 ? { ...spec, keeping: WEAK_KEEPER } : spec)) };
   return {
     seed: Math.floor(Math.random() * MAX_SEED) + 1,
-    durationSec: MISSION_SECONDS,
+    durationSec: MATCH_SECONDS,
     teams: [{ ...mine, control: 'human', difficulty: 1 }, { ...theirs, control: 'ai', difficulty: EASY }],
   };
 };
 
-const PREPARE: Readonly<Partial<Record<MissionId, (state: MatchState) => MatchState>>> = {
-  abwurf: (state) => keeperHasBall(state, 0),
-};
-
 const newAttempt = (id: MissionId, serial: number): Attempt =>
-  ({ serial, driver: createLocalMatch(missionConfig(), 0, PREPARE[id]) });
+  ({ serial, driver: createLocalMatch(missionConfig(id), 0, SCENES[id].initial ?? undefined) });
 
 const startStage = (tour: TourState): Stage => {
   if (!tour.started) return 'intro';
@@ -70,45 +80,54 @@ const copyText = async (text: string, field: HTMLTextAreaElement | null): Promis
   }
 };
 
-/** Geführter Rundgang: zeigt je Station den alten Stand, lässt die Neuerung im echten Spiel ausprobieren und fragt nach dem Urteil. */
+/** Dauer der Vorher-Karte; Browsertests dürfen sie über `window.__TOUR_COMPARE_MS__` verkürzen. */
+const compareMs = (): number => {
+  const raw = (globalThis as Record<string, unknown>).__TOUR_COMPARE_MS__;
+  return typeof raw === 'number' && raw >= 0 ? raw : COMPARE_MS;
+};
+
+/**
+ * Geführter Rundgang als ein durchlaufender Ablauf: Vorher-Karte, kurzes Spiel mit Aufgabe, nächste Station –
+ * alles von selbst. Getippt wird nur am Anfang und im letzten Schritt bei der Bewertung.
+ */
 export const Tour = ({ muted, build, onClose }: Props): ReactElement => {
   const [tour, setTourState] = useState<TourState>(loadTour);
   const [stage, setStage] = useState<Stage>(() => startStage(loadTour()));
+  const [index, setIndex] = useState(() => Math.min(nextStepIndex(loadTour()), TOUR_STEPS.length - 1));
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [copied, setCopied] = useState<'yes' | 'manual' | null>(null);
   const summaryRef = useRef<HTMLTextAreaElement>(null);
 
-  // Die laufende Station wird eigens gemerkt: Sobald sie bewertet ist, zeigt der gespeicherte Stand schon auf die nächste.
-  const [index, setIndex] = useState(() => Math.min(nextStepIndex(loadTour()), TOUR_STEPS.length - 1));
   const step: TourStep = TOUR_STEPS[index] ?? TOUR_STEPS[0];
-  const result = tour.results[step.id];
   const summary = useMemo(() => feedbackText(tour, build), [tour, build]);
+  const position = stage === 'final' ? TOTAL_STEPS : index + 1;
 
-  const update = (next: TourState): void => {
+  const update = useCallback((next: TourState): void => {
     setTourState(next);
     saveTour(next);
-  };
-  const patchResult = (patch: Partial<StepResult>): void =>
-    update({ ...tour, results: { ...tour.results, [step.id]: { ...result, ...patch } } });
+  }, []);
+  const patchResult = (id: MissionId, patch: Partial<StepResult>): void =>
+    update({ ...tour, results: { ...tour.results, [id]: { ...tour.results[id], ...patch } } });
 
-  const play = (): void => {
-    patchResult({ tries: result.tries + 1 });
+  const play = useCallback((): void => {
     setAttempt((previous) => newAttempt(step.id, (previous?.serial ?? 0) + 1));
     setStage('play');
-  };
+  }, [step.id]);
+
+  // Die Vorher-Karte bleibt kurz stehen, dann beginnt das Spiel von selbst.
+  useEffect(() => {
+    if (stage !== 'compare') return undefined;
+    const timer = setTimeout(play, compareMs());
+    return (): void => clearTimeout(timer);
+  }, [stage, index, play]);
 
   const onMission = (outcome: MissionOutcome): void => {
-    if (outcome.kind === 'retry') { play(); return; }
-    patchResult(outcome.kind === 'done' ? { outcome: 'done', seconds: outcome.seconds } : { outcome: result.outcome ?? 'skipped' });
+    const result = tour.results[step.id];
+    const seconds = outcome.kind === 'done' ? outcome.seconds : null;
+    patchResult(step.id, { outcome: OUTCOME_OF[outcome.kind], seconds, tries: result.tries + 1 });
     setAttempt(null);
-    setStage('rate');
-  };
-
-  /** Bewertung steht: weiter zur nächsten unbewerteten Station oder zum Abschluss. */
-  const next = (): void => {
-    const upcoming = nextStepIndex(tour);
-    if (upcoming >= TOUR_STEPS.length) { setStage('final'); return; }
-    setIndex(upcoming);
+    if (index + 1 >= TOUR_STEPS.length) { setStage('final'); return; }
+    setIndex(index + 1);
     setStage('compare');
   };
 
@@ -127,7 +146,7 @@ export const Tour = ({ muted, build, onClose }: Props): ReactElement => {
 
   if (stage === 'play' && attempt) {
     return (
-      <div className="tour tour-play" data-testid="tour" data-stage="play">
+      <div className="tour tour-play" data-testid="tour" data-stage="play" data-step={position}>
         <MatchScreen
           key={attempt.serial}
           driver={attempt.driver}
@@ -136,100 +155,112 @@ export const Tour = ({ muted, build, onClose }: Props): ReactElement => {
           notice={null}
           statusLabel={null}
           mission={step.id}
+          missionTag={`Schritt ${position} von ${TOTAL_STEPS} · ${step.short}`}
           onMission={onMission}
-          onEnded={play}
-          onQuit={() => { setAttempt(null); setStage('compare'); }}
+          onRestage={() => attempt.driver.restage(SCENES[step.id].restage)}
+          onEnded={() => onMission({ kind: 'timeout' })}
+          onQuit={onClose}
         />
       </div>
     );
   }
 
+  const countdown: CSSProperties = { animationDuration: `${compareMs()}ms` };
+
   return (
-    <div className="tour" data-testid="tour" data-stage={stage} role="dialog" aria-label="Rundgang: Was ist neu?">
-      <div className="tour-inner">
+    <div className="tour" data-testid="tour" data-stage={stage} data-step={position} role="dialog" aria-label="Rundgang: Was ist neu?">
+      <div className="tour-inner" key={`${stage}-${index}`}>
         {stage !== 'intro' && (
-          <ol className="tour-dots" aria-label="Fortschritt">
+          <ol className="tour-steps" aria-label={`Schritt ${position} von ${TOTAL_STEPS}`}>
             {TOUR_STEPS.map((entry, i) => (
-              <li key={entry.id} className={tour.results[entry.id].rating ? 'is-done' : (i === index && stage !== 'final' ? 'is-now' : '')}>{i + 1}</li>
+              <li key={entry.id} className={i + 1 < position ? 'is-done' : (i + 1 === position ? 'is-now' : '')}>
+                <span className="tour-step-dot" aria-hidden="true">{i + 1 < position ? '✔' : entry.icon}</span>
+                <span className="tour-step-name">{entry.short}</span>
+              </li>
             ))}
-            <li className={stage === 'final' ? 'is-now' : ''}>★</li>
+            <li className={stage === 'final' ? 'is-now' : ''}>
+              <span className="tour-step-dot" aria-hidden="true">⭐</span>
+              <span className="tour-step-name">Urteil</span>
+            </li>
           </ol>
         )}
 
         {stage === 'intro' && (
           <>
+            <span className="tour-ball" aria-hidden="true">⚽</span>
             <p className="tour-kicker">Neu für dich</p>
-            <h2 className="tour-title">Hallo Ariel! Dein Feedback ist eingebaut.</h2>
-            <p className="tour-text">Du hast gesagt, was dich am Fußball stört. Seitdem hat sich viel geändert. Damit du es wirklich siehst, gehst du jetzt vier Stationen durch:</p>
+            <h2 className="tour-title">Hallo Ariel!<br />Dein Feedback ist eingebaut.</h2>
+            <p className="tour-text">In fünf kurzen Schritten siehst du, was sich geändert hat. Du musst nichts durchklicken:</p>
             <ol className="tour-plan">
-              <li><b>Vorher:</b> ein Bild, wie es war, und was du dazu gesagt hast.</li>
-              <li><b>Ausprobieren:</b> eine kleine Aufgabe im echten Spiel.</li>
-              <li><b>Bewerten:</b> ein Tipp auf einen Smiley.</li>
+              <li><span aria-hidden="true">👀</span><b>Vorher</b> So war es, und das hast du dazu gesagt.</li>
+              <li><span aria-hidden="true">🎮</span><b>Spielen</b> Etwa 30 Sekunden ausprobieren. Dann geht es von selbst weiter.</li>
+              <li><span aria-hidden="true">⭐</span><b>Urteil</b> Ganz am Ende sagst du, wie du es findest.</li>
             </ol>
-            <p className="tour-text">Am Ende bekommst du einen fertigen Text, den du Semon schickst. Dauert etwa fünf Minuten.</p>
-            <button type="button" className="btn btn-primary btn-big" onClick={() => { update({ ...tour, started: true }); setStage('compare'); }}>Rundgang starten</button>
+            <button type="button" className="btn btn-primary btn-big" onClick={() => { update({ ...tour, started: true }); setStage('compare'); }}>Los geht’s</button>
             <button type="button" className="btn btn-ghost" onClick={onClose}>Später</button>
           </>
         )}
 
         {stage === 'compare' && (
           <>
-            <p className="tour-kicker">Station {index + 1} von {TOUR_STEPS.length}</p>
             <h2 className="tour-title">{step.title}</h2>
-            {step.quote && (
-              <blockquote className="tour-quote">
-                <span>Das hast du gesagt:</span>
-                „{step.quote}“
-              </blockquote>
-            )}
-            {!step.quote && <p className="tour-quote tour-quote-plain"><span>Das fand {step.who}:</span>Das sah noch nicht nach Fußball aus.</p>}
+            <div className="tour-said">
+              <span className="tour-avatar" aria-hidden="true">{step.who.charAt(0)}</span>
+              <p className="tour-bubble">
+                <b>{step.who} damals</b>
+                {step.quote ? `„${step.quote}“` : 'Das sah noch nicht nach Fußball aus.'}
+              </p>
+            </div>
             <figure className="tour-before">
-              <img src={step.beforeImage} alt={step.beforeAlt} loading="lazy" />
-              <figcaption><b>Vorher</b>{step.before}</figcaption>
+              <span className="tour-ribbon">Vorher</span>
+              <img src={step.beforeImage} alt={step.beforeAlt} />
+              <figcaption>{step.before}</figcaption>
             </figure>
             <div className="tour-now">
-              <b>Jetzt neu</b>
+              <span className="tour-ribbon tour-ribbon-now">Jetzt</span>
               <ul>{step.now.map((line) => <li key={line}>{line}</li>)}</ul>
             </div>
-            <button type="button" className="btn btn-primary btn-big" data-testid="tour-try" onClick={play}>Jetzt ausprobieren ▶</button>
-            <button type="button" className="btn btn-ghost" onClick={onClose}>Rundgang unterbrechen</button>
-          </>
-        )}
-
-        {stage === 'rate' && (
-          <>
-            <p className="tour-kicker">Station {index + 1} von {TOUR_STEPS.length} · {result.outcome === 'done' ? `geschafft in ${Math.round(result.seconds ?? 0)} s` : 'Aufgabe übersprungen'}</p>
-            <h2 className="tour-title">{step.question}</h2>
-            <div className="tour-ratings" role="group" aria-label="Bewertung">
-              {RATINGS.map((rating: Rating) => (
-                <button key={rating} type="button" className={`tour-rating${result.rating === rating ? ' is-picked' : ''}`} aria-pressed={result.rating === rating} data-rating={rating}
-                  onClick={() => patchResult({ rating })}>
-                  <span aria-hidden="true">{RATING_ICON[rating]}</span>{RATING_LABEL[rating]}
-                </button>
-              ))}
-            </div>
-            <label className="tour-label" htmlFor="tour-note">Was stört dich noch? (freiwillig)</label>
-            <textarea id="tour-note" className="tour-input" rows={2} maxLength={NOTE_MAX} value={result.note} onChange={(event) => patchResult({ note: event.target.value })} />
-            <button type="button" className="btn btn-primary btn-big" data-testid="tour-next" disabled={!result.rating} onClick={next}>Weiter</button>
-            <button type="button" className="btn btn-secondary" onClick={play}>Nochmal ausprobieren</button>
-            {!result.rating && <p className="tour-hint">Tipp erst auf einen Smiley.</p>}
+            <button type="button" className="tour-go" data-testid="tour-try" onClick={play}>
+              <span className="tour-go-fill" style={countdown} aria-hidden="true" />
+              <span className="tour-go-text">🎮 Gleich spielst du selbst …</span>
+              <span className="tour-go-sub">Tippen startet sofort</span>
+            </button>
           </>
         )}
 
         {stage === 'final' && (
           <>
-            <p className="tour-kicker">Geschafft</p>
-            <h2 className="tour-title">Wie findest du das Spiel jetzt insgesamt?</h2>
+            <h2 className="tour-title">Wie findest du es jetzt?</h2>
+            <p className="tour-text">Tipp bei jeder Sache auf einen Smiley.</p>
+            <ul className="tour-verdicts">
+              {TOUR_STEPS.map((entry) => {
+                const result = tour.results[entry.id];
+                return (
+                  <li key={entry.id} className="tour-verdict" data-step-id={entry.id}>
+                    <span className="tour-verdict-name"><span aria-hidden="true">{entry.icon}</span> {entry.title}</span>
+                    <span className="tour-verdict-picks" role="group" aria-label={entry.title}>
+                      {RATINGS.map((rating: Rating) => (
+                        <button key={rating} type="button" className={`tour-pick${result.rating === rating ? ' is-picked' : ''}`} aria-pressed={result.rating === rating}
+                          aria-label={RATING_LABEL[rating]} data-rating={rating} onClick={() => patchResult(entry.id, { rating })}>{RATING_ICON[rating]}</button>
+                      ))}
+                    </span>
+                    <span className="tour-verdict-said">{result.rating ? RATING_LABEL[result.rating] : 'noch offen'}</span>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="tour-label">Und insgesamt?</p>
             <div className="tour-stars" role="group" aria-label="Gesamtnote in Sternen">
               {STARS.map((value) => (
                 <button key={value} type="button" className={`tour-star${(tour.stars ?? 0) >= value ? ' is-on' : ''}`} aria-label={`${value} von 5 Sternen`} aria-pressed={tour.stars === value}
                   onClick={() => update({ ...tour, stars: value, finished: true })}>★</button>
               ))}
             </div>
-            <label className="tour-label" htmlFor="tour-wish">Was fehlt dir am meisten?</label>
-            <textarea id="tour-wish" className="tour-input" rows={3} maxLength={NOTE_MAX} value={tour.wish} onChange={(event) => update({ ...tour, wish: event.target.value, finished: true })} />
+            <label className="tour-label" htmlFor="tour-wish">Was nervt noch oder fehlt dir?</label>
+            <textarea id="tour-wish" className="tour-input" rows={3} maxLength={NOTE_MAX} placeholder="Schreib einfach, was dir einfällt" value={tour.wish}
+              onChange={(event) => update({ ...tour, wish: event.target.value, finished: true })} />
             <label className="tour-label" htmlFor="tour-summary">Dein Feedback für Semon</label>
-            <textarea id="tour-summary" ref={summaryRef} className="tour-input tour-summary" rows={9} readOnly value={summary} data-testid="tour-summary" />
+            <textarea id="tour-summary" ref={summaryRef} className="tour-input tour-summary" rows={8} readOnly value={summary} data-testid="tour-summary" />
             <button type="button" className="btn btn-primary btn-big" data-testid="tour-copy" onClick={() => { void copy(); }}>
               {copied === 'yes' ? 'Kopiert ✔' : 'Feedback kopieren'}
             </button>
@@ -239,7 +270,7 @@ export const Tour = ({ muted, build, onClose }: Props): ReactElement => {
             )}
             <p className="tour-text">Schick den Text an Semon, zum Beispiel per WhatsApp.</p>
             <button type="button" className="btn btn-ghost" data-testid="tour-done" onClick={() => { update({ ...tour, finished: true }); onClose(); }}>Fertig, zurück zum Spiel</button>
-            <button type="button" className="btn btn-ghost" onClick={() => { update({ ...freshTour(), started: true }); setIndex(0); setStage('compare'); }}>Rundgang von vorn beginnen</button>
+            <button type="button" className="btn btn-ghost" onClick={() => { update({ ...freshTour(), started: true }); setIndex(0); setStage('compare'); }}>Rundgang nochmal ansehen</button>
           </>
         )}
       </div>
