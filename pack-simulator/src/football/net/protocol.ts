@@ -3,7 +3,7 @@
  * Rein und ohne Browser-/Node-Abhängigkeiten, damit Client und Server dieselbe Prüfung nutzen.
  */
 import {
-  DURATIONS, PLAYER_COUNT, Phase, RestartKind, sanitizeInput, sanitizeTeam, vec,
+  DURATIONS, NONE, PLAYER_COUNT, Phase, RestartKind, sanitizeInput, sanitizeTeam, vec,
   type Frame, type FramePlayer, type GoalRecord, type Pair, type SimEvent, type TeamId, type TeamInput, type TeamSpec,
 } from '../sim/index.ts';
 
@@ -101,7 +101,7 @@ const ERROR_CODES: readonly string[] = Object.values(ErrorCode);
 const EVENT_TYPES: readonly string[] = ['whistle', 'end', 'pass', 'shot', 'save', 'post', 'tackle', 'out', 'goal'];
 const SEAT_COUNT = 2;
 const PRECISION = 100;
-const HEADER_LENGTH = 17;
+const HEADER_LENGTH = 19;
 const PLAYER_STRIDE = 5;
 const FRAME_LENGTH = HEADER_LENGTH + PLAYER_COUNT * PLAYER_STRIDE;
 const DX_OFFSET = 2;
@@ -145,6 +145,7 @@ export const encodeFrame = (frame: Frame): readonly number[] => [
   frame.controlled[0], frame.controlled[1],
   RESTART_KINDS.indexOf(frame.restart.kind), frame.restart.team,
   round(frame.charge[0]), round(frame.charge[1]),
+  frame.aim[0], frame.aim[1],
   ...frame.players.flatMap((p) => [round(p.pos.x), round(p.pos.y), round(p.dir.x), round(p.dir.y), Number(p.dazed)]),
 ];
 
@@ -158,11 +159,13 @@ const decodePlayer = (raw: readonly number[], index: number): FramePlayer => {
 };
 
 const clampUnit = (value: number): number => Math.min(1, Math.max(0, value));
+/** Passziel: gültiger Spielerindex oder NONE. */
+const aimIndex = (value: number): number => (Number.isInteger(value) && value >= 0 && value < PLAYER_COUNT ? value : NONE);
 
 /** Liest ein Bild zurück; unvollständige oder unsinnige Daten ergeben null. */
 export const decodeFrame = (raw: unknown): Frame | null => {
   if (!Array.isArray(raw) || raw.length !== FRAME_LENGTH || !raw.every(isFiniteNumber)) return null;
-  const [tick, phaseIndex, phaseTime, timeLeft, home, away, bx, by, bz, owner, held, c0, c1, kindIndex, restartTeam, charge0, charge1] = raw;
+  const [tick, phaseIndex, phaseTime, timeLeft, home, away, bx, by, bz, owner, held, c0, c1, kindIndex, restartTeam, charge0, charge1, aim0, aim1] = raw;
   const phase = PHASES[phaseIndex];
   const kind = RESTART_KINDS[kindIndex];
   if (!phase || !kind || !isSeat(restartTeam)) return null;
@@ -174,6 +177,7 @@ export const decodeFrame = (raw: unknown): Frame | null => {
     controlled: [c0, c1],
     restart: { kind, team: restartTeam },
     charge: [clampUnit(charge0), clampUnit(charge1)],
+    aim: [aimIndex(aim0), aimIndex(aim1)],
   };
 };
 

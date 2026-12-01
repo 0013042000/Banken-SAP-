@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react';
 import '../../football/football.css';
+import { loadHold, turnFor, type Turn } from '../../football/hold';
 import { bestFive, opponentName, pickOpponents, QUICK_SQUAD, selectedPlayers, toTeam } from '../../football/lineup';
 import { createLocalMatch, type LocalMatch } from '../../football/match';
 import type { MatchConfig } from '../../football/sim/index.ts';
@@ -80,6 +81,21 @@ const copyText = async (text: string, field: HTMLTextAreaElement | null): Promis
   }
 };
 
+/** Niedriger als das gilt ein quer liegender Bildschirm als „flach“ und bekommt die zweispaltige Karte. */
+const LOW_HEIGHT = 520;
+
+interface Screen {
+  /** Vierteldrehung, mit der Karten und Spiel quer gezeigt werden, obwohl die Seite hochkant steht. */
+  readonly turn: Turn;
+  /** Breite, flache Fläche: Karten werden zweispaltig. */
+  readonly wide: boolean;
+}
+
+const readScreen = (): Screen => {
+  const turn = turnFor(loadHold(), window.innerWidth, window.innerHeight);
+  return { turn, wide: turn !== 0 || (window.innerWidth > window.innerHeight && window.innerHeight < LOW_HEIGHT) };
+};
+
 /** Dauer der Vorher-Karte; Browsertests dürfen sie über `window.__TOUR_COMPARE_MS__` verkürzen. */
 const compareMs = (): number => {
   const raw = (globalThis as Record<string, unknown>).__TOUR_COMPARE_MS__;
@@ -97,6 +113,13 @@ export const Tour = ({ muted, build, onClose }: Props): ReactElement => {
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [copied, setCopied] = useState<'yes' | 'manual' | null>(null);
   const summaryRef = useRef<HTMLTextAreaElement>(null);
+  const [screen, setScreen] = useState<Screen>(readScreen);
+
+  useEffect(() => {
+    const update = (): void => setScreen(readScreen());
+    window.addEventListener('resize', update);
+    return (): void => window.removeEventListener('resize', update);
+  }, []);
 
   const step: TourStep = TOUR_STEPS[index] ?? TOUR_STEPS[0];
   const summary = useMemo(() => feedbackText(tour, build), [tour, build]);
@@ -126,6 +149,8 @@ export const Tour = ({ muted, build, onClose }: Props): ReactElement => {
     const seconds = outcome.kind === 'done' ? outcome.seconds : null;
     patchResult(step.id, { outcome: OUTCOME_OF[outcome.kind], seconds, tries: result.tries + 1 });
     setAttempt(null);
+    // Im Pause-Menü kann die Haltung des Handys geändert worden sein.
+    setScreen(readScreen());
     if (index + 1 >= TOUR_STEPS.length) { setStage('final'); return; }
     setIndex(index + 1);
     setStage('compare');
@@ -168,7 +193,8 @@ export const Tour = ({ muted, build, onClose }: Props): ReactElement => {
   const countdown: CSSProperties = { animationDuration: `${compareMs()}ms` };
 
   return (
-    <div className="tour" data-testid="tour" data-stage={stage} data-step={position} role="dialog" aria-label="Rundgang: Was ist neu?">
+    <div className="tour" data-testid="tour" data-stage={stage} data-step={position} data-turn={stage === 'compare' ? screen.turn : 0}
+      data-wide={stage === 'compare' && screen.wide ? 1 : 0} role="dialog" aria-label="Rundgang: Was ist neu?">
       <div className="tour-inner" key={`${stage}-${index}`}>
         {stage !== 'intro' && (
           <ol className="tour-steps" aria-label={`Schritt ${position} von ${TOTAL_STEPS}`}>
@@ -196,6 +222,9 @@ export const Tour = ({ muted, build, onClose }: Props): ReactElement => {
               <li><span aria-hidden="true">🎮</span><b>Spielen</b> Etwa 30 Sekunden ausprobieren. Dann geht es von selbst weiter.</li>
               <li><span aria-hidden="true">⭐</span><b>Urteil</b> Ganz am Ende sagst du, wie du es findest.</li>
             </ol>
+            {screen.turn !== 0 && (
+              <p className="tour-turn" data-testid="tour-turn"><span aria-hidden="true">📱</span>Dreh dein Handy jetzt quer. Gespielt wird wie im Fernsehen von links nach rechts.</p>
+            )}
             <button type="button" className="btn btn-primary btn-big" onClick={() => { update({ ...tour, started: true }); setStage('compare'); }}>Los geht’s</button>
             <button type="button" className="btn btn-ghost" onClick={onClose}>Später</button>
           </>
@@ -231,6 +260,7 @@ export const Tour = ({ muted, build, onClose }: Props): ReactElement => {
         {stage === 'final' && (
           <>
             <h2 className="tour-title">Wie findest du es jetzt?</h2>
+            {screen.turn !== 0 && <p className="tour-turn"><span aria-hidden="true">📱</span>Jetzt kannst du das Handy wieder hochkant halten.</p>}
             <p className="tour-text">Tipp bei jeder Sache auf einen Smiley.</p>
             <ul className="tour-verdicts">
               {TOUR_STEPS.map((entry) => {

@@ -36,7 +36,8 @@ interface Rig {
 }
 
 const RIGS: Readonly<Record<CameraMode, Rig>> = {
-  side: { fov: 31, back: 66, height: 40, ahead: 1, sideFollow: 1, reachForward: 16, reachSide: HALF_W - 30 },
+  // Fernsehbild von schräg oben: steil genug, dass man Laufwege und Abstände wie auf einem Taktikbrett sieht.
+  side: { fov: 30, back: 55, height: 72, ahead: 0, sideFollow: 1, reachForward: 12, reachSide: HALF_W - 40 },
   behind: { fov: 50, back: 50, height: 50, ahead: 7, sideFollow: 0.85, reachForward: HALF_W - 12, reachSide: HALF_H - 10 },
 };
 /** Wiederholung: tiefer und näher am Ball, schräg von hinten – ein anderer Blick als im Spiel. */
@@ -178,6 +179,14 @@ export const createRenderer3d = (canvas: HTMLCanvasElement, options: Scene3dOpti
   ring.rotation.x = -QUARTER;
   marker.add(cone, ring);
   scene.add(marker);
+
+  // ---- Passziel: Ring unter dem Mitspieler, zu dem der Ball jetzt ginge ----
+  const aimGeo = new RingGeometry(1.75, 2.1, 28);
+  const aimMat = new MeshBasicMaterial({ color: '#5fe9ff', transparent: true, opacity: 0.85, depthWrite: false });
+  const aimRing = new Mesh(aimGeo, aimMat);
+  aimRing.rotation.x = -QUARTER;
+  aimRing.visible = false;
+  scene.add(aimRing);
 
   let width = 1;
   let height = 1;
@@ -346,6 +355,12 @@ export const createRenderer3d = (canvas: HTMLCanvasElement, options: Scene3dOpti
       camera.updateMatrixWorld();
       placeMarker(frame, time);
       if (view.replay) { marker.visible = false; anchor = null; }
+      const target = view.replay || frame.phase !== Phase.Play ? undefined : frame.players[frame.aim[options.myTeam] ?? NONE];
+      aimRing.visible = Boolean(target);
+      if (target) {
+        aimRing.position.set(target.pos.x - HALF_W, 0.08, target.pos.y - HALF_H);
+        aimMat.opacity = 0.6 + 0.3 * Math.sin(time * 7);
+      }
       stadium.update(time);
       lastFrame = frame;
       renderer.render(scene, camera);
@@ -374,8 +389,8 @@ export const createRenderer3d = (canvas: HTMLCanvasElement, options: Scene3dOpti
       canvas.removeEventListener('webglcontextlost', lost);
       figures.forEach((figure) => figure.dispose());
       stadium.dispose();
-      [ballGeo, ballShadowGeo, ringGeo].forEach((g) => g.dispose());
-      [ballMat, ballShadowMat, markerMat, ringMat].forEach((m) => m.dispose());
+      [ballGeo, ballShadowGeo, ringGeo, aimGeo].forEach((g) => g.dispose());
+      [ballMat, ballShadowMat, markerMat, ringMat, aimMat].forEach((m) => m.dispose());
       [shadowMap, figureShadow, ballMap, arrowMap].forEach((t) => t.dispose());
       renderer.dispose();
     },

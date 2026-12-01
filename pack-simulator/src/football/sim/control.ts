@@ -57,7 +57,10 @@ export const updateControl = (state: MatchState, team: TeamId, pressed: number, 
   const nearest = nearestFieldPlayer(positions, team, ball.pos);
   const previous = state.controlled[team];
   const valid = previous !== NONE && teamOf(previous) === team && !isKeeper(previous);
-  const kept = valid ? previous : nearest;
+  // Ohne Ball springt die Steuerung von selbst zum deutlich näheren Mitspieler – wie man es von Fußballspielen kennt.
+  const far = valid && nearest !== previous
+    && dist(positions[previous], ball.pos) > dist(positions[nearest], ball.pos) + T.AUTO_SWITCH_MARGIN;
+  const kept = valid && !(far && !weOwn) ? previous : nearest;
   const byPass = called ? ball.passTo : kept;
   const automatic = weOwn && !isKeeper(ball.owner) ? ball.owner : byPass;
   if (!wantsSwitch) return { ...state, controlled: setPair(state.controlled, team, automatic) };
@@ -83,6 +86,18 @@ const choosePass = (state: MatchState, player: number, aim: Vec, stickActive: bo
   if (!pool.length) return { kind: 'kick', dir: aim };
   const best = pool.reduce((a, b) => (b.score > a.score ? b : a), pool[0]);
   return { kind: 'pass', target: best.mate, lob: false };
+};
+
+/**
+ * Mitspieler, zu dem ein Pass jetzt ginge (in Blickrichtung des Ballführenden), oder NONE.
+ * Nur für die Anzeige: So sieht man vor dem Drücken, wer den Ball bekommt.
+ */
+export const passTargetOf = (state: MatchState, team: TeamId): number => {
+  const player = state.controlled[team];
+  const human = state.config.teams[team].control === 'human';
+  if (!human || player === NONE || state.ball.owner !== player || state.ball.held) return NONE;
+  const choice = choosePass(state, player, state.players[player].dir, false);
+  return choice.kind === 'pass' ? choice.target : NONE;
 };
 
 const humanAction = (state: MatchState, player: number, aim: Vec, stickActive: boolean, pressed: number, released: number): Action => {

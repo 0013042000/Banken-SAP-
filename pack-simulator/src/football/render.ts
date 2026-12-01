@@ -121,6 +121,7 @@ const SHADOW = 'rgba(0,0,0,0.32)';
 const BALL_COLOR = '#ffffff';
 const BALL_EDGE = '#10131c';
 const ACTIVE = '#f5c542';
+const AIM = '#5fe9ff';
 const NAME_OUTLINE_COLOR = 'rgba(4,8,18,0.85)';
 const OUTLINE = 'rgba(4,8,18,0.9)';
 
@@ -284,6 +285,13 @@ export const createRenderer = (canvas: HTMLCanvasElement): Renderer => {
     ctx.fill();
     ctx.stroke();
     ctx.globalAlpha = 1;
+    if (frame.aim[view.myTeam] === index && frame.phase === 'play') {
+      // Passziel: dünner heller Ring um den Mitspieler, zu dem der Ball jetzt ginge.
+      ctx.strokeStyle = AIM;
+      ctx.lineWidth = RING_WIDTH;
+      circle(at, radius + RING_GAP + RING_WIDTH);
+      ctx.stroke();
+    }
     if (frame.controlled[view.myTeam] !== index) return;
     ctx.strokeStyle = ACTIVE;
     ctx.lineWidth = RING_WIDTH;

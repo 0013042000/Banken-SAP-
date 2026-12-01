@@ -78,7 +78,7 @@
 .fb-stage { position: absolute; inset: 0; overflow: hidden; }
 .fb-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 
-.fb-top { position: absolute; left: 0; right: 0; top: 0; z-index: 4; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: calc(8px + var(--sat)) max(10px, env(safe-area-inset-right, 0px)) 0 max(10px, env(safe-area-inset-left, 0px)); pointer-events: none; }
+.fb-top { position: absolute; left: 0; right: 0; top: 0; z-index: 4; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: calc(8px + var(--sat)) max(10px, var(--sar, env(safe-area-inset-right, 0px))) 0 max(10px, var(--sal, env(safe-area-inset-left, 0px))); pointer-events: none; }
 .fb-top > * { pointer-events: auto; }
 .fb-board { display: flex; align-items: stretch; min-width: 0; height: 38px; border-radius: 9px; overflow: hidden; background: rgba(8,13,28,0.86); box-shadow: 0 4px 16px rgba(0,0,0,0.45); border: 1px solid rgba(255,255,255,0.14); font-variant-numeric: tabular-nums; }
 .fb-side { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 0 9px; }
@@ -116,7 +116,7 @@
 .fb-stick-base { position: absolute; left: 92px; top: calc(100% - 98px - var(--sab)); width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.6); background: radial-gradient(circle, rgba(255,255,255,0.1), rgba(8,13,28,0.38)); opacity: 0.75; pointer-events: none; z-index: 1; }
 .fb-stick-base.is-active { opacity: 1; }
 .fb-stick-knob { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ffffff, #c9d2e6); box-shadow: 0 3px 12px rgba(0,0,0,0.55); }
-.fb-buttons { position: absolute; right: max(14px, env(safe-area-inset-right, 0px)); bottom: calc(16px + var(--sab)); pointer-events: auto; display: grid; grid-template-columns: auto auto; grid-template-areas: ". swap" "pass shoot"; gap: 10px; }
+.fb-buttons { position: absolute; right: max(14px, var(--sar, env(safe-area-inset-right, 0px))); bottom: calc(16px + var(--sab)); pointer-events: auto; display: grid; grid-template-columns: auto auto; grid-template-areas: ". swap" "pass shoot"; gap: 10px; }
 .fb-action { width: 76px; height: 76px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.7); background: rgba(8,13,28,0.5); color: #fff; font-weight: 900; font-size: 0.84rem; line-height: 1.1; padding: 4px; touch-action: none; text-shadow: 0 1px 3px rgba(0,0,0,0.7); box-shadow: 0 4px 14px rgba(0,0,0,0.4); }
 .fb-action.is-down { transform: scale(0.92); filter: brightness(1.45); }
 .fb-action-swap { grid-area: swap; border-color: #c9a7ff; background: rgba(140,90,255,0.42); }
@@ -126,17 +126,30 @@
 
 /* Hochkant: Spielstand mittig, Karte links oben, Daumenfläche nur in der unteren Bildhälfte */
 .fb-match[data-view='behind'] .fb-stick-zone { height: 58%; }
+/*
+ * Quer spielen, obwohl die Seite hochkant angezeigt wird: Das ganze Spiel ist um eine Vierteldrehung gedreht.
+ * Breite und Höhe sind vertauscht, die Aussparungen des Handys (oben/unten) liegen jetzt links und rechts.
+ */
+.fb-match[data-turn='1'], .fb-match[data-turn='-1'] { inset: auto; left: 50%; top: 50%; width: 100vh; width: 100dvh; height: 100vw; height: 100dvw; transform-origin: center; --sat: 0px; --sab: 0px; }
+.fb-match[data-turn='1'] { transform: translate(-50%, -50%) rotate(90deg); --sal: env(safe-area-inset-top, 0px); --sar: env(safe-area-inset-bottom, 0px); }
+.fb-match[data-turn='-1'] { transform: translate(-50%, -50%) rotate(-90deg); --sal: env(safe-area-inset-bottom, 0px); --sar: env(safe-area-inset-top, 0px); }
+.fb-turn-hint { position: absolute; left: 50%; top: 50%; z-index: 4; transform: translate(-50%, -50%); padding: 10px 18px; border-radius: 999px; background: rgba(8,13,28,0.86); border: 1px solid rgba(255,210,63,0.8); font-weight: 900; font-size: 1rem; pointer-events: none; animation: fb-hint 4.5s ease-in-out forwards; }
+@keyframes fb-hint { 0% { opacity: 0; } 10%, 80% { opacity: 1; } 100% { opacity: 0; } }
+/* Der Pause-Dialog liegt im gedrehten Bild und richtet sich nach dessen Maßen, nicht nach dem Bildschirm. */
+.fb-match[data-turn='1'] .modal-backdrop, .fb-match[data-turn='-1'] .modal-backdrop { position: absolute; align-items: center; }
+.fb-match[data-turn='1'] .modal, .fb-match[data-turn='-1'] .modal { max-height: 94%; border-radius: 20px; border-bottom: 1px solid var(--line); }
+
 @media (orientation: portrait) {
   /* Ersatzdarstellung hochkant: Karte quer, aber ebenfalls oben links, damit sie keine Taste verdeckt */
-  .fb-radar { left: max(10px, env(safe-area-inset-left, 0px)); bottom: auto; top: calc(58px + var(--sat)); width: 112px; height: 74px; transform: none; }
-  .fb-top { flex-direction: row; }
-  .fb-team { max-width: 5.6em; font-size: 0.74rem; }
-  .fb-side { padding: 0 7px; gap: 5px; }
-  .fb-goals { padding: 0 8px; }
-  .fb-clock { min-width: 3.1em; padding: 0 6px; }
+  .fb-match[data-turn='0'] .fb-radar { left: max(10px, var(--sal, env(safe-area-inset-left, 0px))); bottom: auto; top: calc(58px + var(--sat)); width: 112px; height: 74px; transform: none; }
+  .fb-match[data-turn='0'] .fb-top { flex-direction: row; }
+  .fb-match[data-turn='0'] .fb-team { max-width: 5.6em; font-size: 0.74rem; }
+  .fb-match[data-turn='0'] .fb-side { padding: 0 7px; gap: 5px; }
+  .fb-match[data-turn='0'] .fb-goals { padding: 0 8px; }
+  .fb-match[data-turn='0'] .fb-clock { min-width: 3.1em; padding: 0 6px; }
 }
 
-.fb-match[data-view='behind'] .fb-radar { left: max(10px, env(safe-area-inset-left, 0px)); bottom: auto; top: calc(58px + var(--sat)); width: 72px; height: 110px; transform: none; }
+.fb-match[data-view='behind'] .fb-radar { left: max(10px, var(--sal, env(safe-area-inset-left, 0px))); bottom: auto; top: calc(58px + var(--sat)); width: 72px; height: 110px; transform: none; }
 
 /* Sehr niedrige Bildschirme im Querformat: kleinere Knöpfe und Karte */
 @media (orientation: landscape) and (max-height: 380px) {
@@ -145,6 +158,14 @@
   .fb-buttons { gap: 8px; bottom: calc(10px + var(--sab)); }
   .fb-stick-base { top: calc(100% - 82px - var(--sab)); }
   .fb-radar { width: 112px; height: 72px; bottom: calc(5px + var(--sab)); }
+}
+/* Dieselben kompakten Größen im gedrehten Bild auf schmalen Handys */
+@media (orientation: portrait) and (max-width: 380px) {
+  .fb-match:not([data-turn='0']) .fb-action { width: 66px; height: 66px; font-size: 0.78rem; }
+  .fb-match:not([data-turn='0']) .fb-action-shoot { width: 78px; height: 78px; }
+  .fb-match:not([data-turn='0']) .fb-buttons { gap: 8px; bottom: calc(10px + var(--sab)); }
+  .fb-match:not([data-turn='0']) .fb-stick-base { top: calc(100% - 82px - var(--sab)); }
+  .fb-match:not([data-turn='0']) .fb-radar { width: 112px; height: 72px; bottom: calc(5px + var(--sab)); }
 }
 
 /* Maus und Tastatur: Joystick nur zeigen, wenn er benutzt wird */
@@ -162,7 +183,7 @@
 .fb-mission li.is-done { color: #7dffa8; }
 .fb-mission-time { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,0.12); }
 .fb-mission-time i { display: block; width: 100%; height: 100%; background: linear-gradient(90deg, #ff5a36, #ffd23f 45%, #3ddc84); transition: width 0.25s linear; }
-.fb-match[data-view='behind'] .fb-mission { left: auto; right: max(10px, env(safe-area-inset-right, 0px)); transform: none; width: calc(100% - 104px); }
+.fb-match[data-view='behind'] .fb-mission { left: auto; right: max(10px, var(--sar, env(safe-area-inset-right, 0px))); transform: none; width: calc(100% - 104px); }
 .fb-mission-end { position: absolute; inset: 0; z-index: 7; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 20px; background: radial-gradient(circle at 50% 45%, rgba(20,60,40,0.82), rgba(5,9,20,0.86) 70%); text-align: center; animation: fb-fade 0.3s ease-out; }
 .fb-mission-end[data-status='timeout'] { background: radial-gradient(circle at 50% 45%, rgba(40,48,80,0.84), rgba(5,9,20,0.88) 70%); }
 .fb-mission-mark { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; font-size: 2.6rem; font-weight: 900; background: #2fbf71; color: #04130a; box-shadow: 0 0 0 10px rgba(47,191,113,0.22), 0 0 40px rgba(47,191,113,0.55); animation: fb-pop 0.5s cubic-bezier(0.2, 1.6, 0.4, 1); }

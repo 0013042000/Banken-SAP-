@@ -54,7 +54,9 @@ const movePlayer = (state: MatchState, player: number, intent: Intent, dt: numbe
   const owns = state.ball.owner === player;
   const holding = owns && state.ball.held;
   const move = holding ? ZERO : limit(intent.move, 1);
-  const vel = lerp(p.vel, scale(move, currentSpeed(state, player)), Math.min(1, T.ACCEL * dt));
+  const team = teamOf(player);
+  const steered = state.config.teams[team].control === 'human' && state.controlled[team] === player;
+  const vel = lerp(p.vel, scale(move, currentSpeed(state, player)), Math.min(1, (steered ? T.ACCEL_HUMAN : T.ACCEL) * dt));
   return {
     ...p,
     pos: clampToPitch(add(p.pos, scale(vel, dt))),

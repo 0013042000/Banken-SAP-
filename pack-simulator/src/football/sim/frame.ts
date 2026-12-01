@@ -1,6 +1,7 @@
 /** Sichtbarer Ausschnitt des Spielzustands: genug zum Zeichnen, klein genug zum Versenden. */
 import type { MatchState, Pair, Phase, RestartInfo } from './model.ts';
 import { dist, lerp, mix, unit, type Vec } from './vec.ts';
+import { passTargetOf } from './control.ts';
 import { CHARGE_FULL } from './tuning.ts';
 
 export interface FramePlayer {
@@ -28,6 +29,8 @@ export interface Frame {
   readonly restart: RestartInfo;
   /** Schussstärke, die gerade aufgeladen wird (0 = nichts, 1 = volle Kraft), je Mannschaft. */
   readonly charge: Pair;
+  /** Mitspieler, zu dem ein Pass jetzt ginge, je Mannschaft (Spielerindex oder NONE). Nur zur Anzeige. */
+  readonly aim: Pair;
 }
 
 /** Anzeigewert der Schussstärke: 0 ohne Aufladen, sonst Anteil an der vollen Kraft. */
@@ -47,6 +50,7 @@ export const frameOf = (state: MatchState): Frame => ({
   controlled: state.controlled,
   restart: state.restart,
   charge: [chargeLevel(state.charge[0]), chargeLevel(state.charge[1])],
+  aim: [passTargetOf(state, 0), passTargetOf(state, 1)],
 });
 
 const blendPos = (a: Vec, b: Vec, t: number): Vec => (dist(a, b) > TELEPORT_DISTANCE ? b : lerp(a, b, t));

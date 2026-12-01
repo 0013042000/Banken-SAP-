@@ -3,6 +3,7 @@
  * Jeder Finger wird über Pointer Events mit setPointerCapture einzeln verfolgt,
  * damit Laufen und Schießen gleichzeitig funktionieren.
  */
+import { turnDelta, type Turn } from './hold.ts';
 import type { TeamInput } from './sim/index.ts';
 
 export interface TouchParts {
@@ -48,7 +49,7 @@ const isTyping = (target: EventTarget | null): boolean =>
  * `isActive` meldet, ob gerade gespielt wird. Ist z. B. der Pause-Dialog offen, bleiben alle Tasten
  * außer Pause unberührt, damit sich der Dialog normal mit der Tastatur bedienen lässt.
  */
-export const createInput = (parts: TouchParts, onPause: () => void, isActive: () => boolean): InputSource => {
+export const createInput = (parts: TouchParts, onPause: () => void, isActive: () => boolean, turn: () => Turn = () => 0): InputSource => {
   const { stickZone, stickBase, stickKnob } = parts;
   const buttons: Readonly<Record<ButtonName, HTMLElement>> = { pass: parts.pass, shoot: parts.shoot, swap: parts.swap };
   const keys = new Set<string>();
@@ -91,18 +92,19 @@ export const createInput = (parts: TouchParts, onPause: () => void, isActive: ()
     event.preventDefault();
     stickPointer = event.pointerId;
     stickZone.setPointerCapture(event.pointerId);
-    const box = stickZone.getBoundingClientRect();
     origin = { x: event.clientX, y: event.clientY };
-    stickBase.style.setProperty('left', `${event.clientX - box.left}px`);
-    stickBase.style.setProperty('top', `${event.clientY - box.top}px`);
+    // offsetX/Y sind Koordinaten in der Fläche selbst und stimmen deshalb auch im gedrehten Bild.
+    stickBase.style.setProperty('left', `${event.offsetX}px`);
+    stickBase.style.setProperty('top', `${event.offsetY}px`);
     stickBase.classList.add(ACTIVE_CLASS);
     placeKnob();
   });
   listen<PointerEvent>(stickZone, 'pointermove', (event) => {
     if (event.pointerId !== stickPointer) return;
     event.preventDefault();
-    const dx = (event.clientX - origin.x) / STICK_RADIUS;
-    const dy = (event.clientY - origin.y) / STICK_RADIUS;
+    const moved = turnDelta(event.clientX - origin.x, event.clientY - origin.y, turn());
+    const dx = moved.x / STICK_RADIUS;
+    const dy = moved.y / STICK_RADIUS;
     const length = Math.max(1, Math.hypot(dx, dy));
     stick = { x: dx / length, y: dy / length };
     placeKnob();

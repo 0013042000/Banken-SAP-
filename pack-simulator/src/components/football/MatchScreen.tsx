@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { createMatchAudio, type MatchAudio } from '../../football/audio';
 import { loadGraphics, saveGraphics, type Graphics } from '../../football/graphics';
+import { HOLD_LABEL, loadHold, saveHold, type Hold, type Turn } from '../../football/hold';
 import { goalText, hudOf, sameHud, type Hud } from '../../football/hud';
 import { createInput } from '../../football/input';
 import { testSpeed, type MatchDriver } from '../../football/match';
 import { createRadar } from '../../football/radar';
 import { createRenderer, type PlayerLook, type Renderer, type RenderView } from '../../football/render';
+import { useTurn } from '../../football/useTurn';
 import { basisFor, cameraModeFor, orientInput, type CameraMode } from '../../football/view';
 import { lookFor } from '../../data/looks';
 import { PLAYER_BY_ID } from '../../data/players';
@@ -79,6 +81,9 @@ const excitement = (frame: Frame): number => {
 
 const sameChecks = (a: MissionProgress, b: MissionProgress): boolean =>
   a.status === b.status && a.checks.every((check, i) => check.done === b.checks[i]?.done);
+const HOLDS: readonly Hold[] = ['quer', 'quer-andersrum', 'hochkant'];
+/** So lange steht der Hinweis „Handy quer halten“ zu Spielbeginn. */
+const TURN_HINT_MS = 4500;
 const GRAPHICS: readonly { readonly value: Graphics; readonly label: string }[] = [
   { value: '3d', label: '3D-Stadion' },
   { value: '2d', label: 'Einfach' },
@@ -139,6 +144,19 @@ export const MatchScreen = ({
   const [graphics, setGraphicsState] = useState<Graphics>(loadGraphics);
   const [loading, setLoading] = useState(true);
   const [replaying, setReplaying] = useState(false);
+  const [hold, setHoldState] = useState<Hold>(loadHold);
+  const turn = useTurn(hold);
+  const turnRef = useRef<Turn>(turn);
+  const [turnHint, setTurnHint] = useState(true);
+  useEffect(() => { turnRef.current = turn; }, [turn]);
+  useEffect(() => {
+    const timer = setTimeout(() => setTurnHint(false), TURN_HINT_MS);
+    return (): void => clearTimeout(timer);
+  }, []);
+  const chooseHold = (next: Hold): void => {
+    saveHold(next);
+    setHoldState(next);
+  };
   const [task, setTask] = useState<MissionProgress | null>(() => (mission ? startMission(mission) : null));
   const skipReplayRef = useRef(false);
   const timeBarRef = useRef<HTMLElement>(null);
@@ -223,7 +241,7 @@ export const MatchScreen = ({
     const input = createInput({ stickZone, stickBase, stickKnob, pass, shoot, swap }, () => {
       audioRef.current?.unlock();
       setPaused(!pausedRef.current);
-    }, () => !pausedRef.current);
+    }, () => !pausedRef.current, () => turnRef.current);
     const sample = (): TeamInput => orientInput(input.sample(), basisFor({ mode, flip }));
     const resize = (): void => {
       const width = stage.clientWidth;
@@ -399,7 +417,7 @@ export const MatchScreen = ({
   const theirs = meta.teams[meta.myTeam ? 0 : 1];
 
   return (
-    <div className="fb-match" ref={rootRef} data-gfx={graphics} data-ball={hud?.ball} data-phase={hud?.phase} data-charge={hud?.charge ?? 0} onPointerDown={() => audioRef.current?.unlock()}>
+    <div className="fb-match" ref={rootRef} data-gfx={graphics} data-turn={turn} data-ball={hud?.ball} data-phase={hud?.phase} data-charge={hud?.charge ?? 0} onPointerDown={() => audioRef.current?.unlock()}>
       <div className="fb-stage" ref={stageRef} />
 
       <header className="fb-top">
@@ -472,6 +490,9 @@ export const MatchScreen = ({
         </div>
       )}
 
+      {turn !== 0 && turnHint && !loading && (
+        <div className="fb-turn-hint" role="note" data-testid="fb-turn-hint">📱 Handy quer halten</div>
+      )}
       {loading && <div className="fb-loading" role="status">Stadion wird aufgebaut …</div>}
 
       {paused && (
@@ -481,6 +502,12 @@ export const MatchScreen = ({
           </p>
           <p className="fb-keys">Schuss: kurz tippen = schwach, halten = fester (Balken über dem Spieler), Schuss beim Loslassen.</p>
           <p className="fb-keys">Tastatur: WASD/Pfeile laufen · J oder Leertaste Pass · K Schuss halten · L Wechsel/Ball holen · P Pause</p>
+          <div className="fb-row" role="group" aria-label="Handy halten">
+            <span className="fb-sub">Handy</span>
+            {HOLDS.map((value) => (
+              <button key={value} type="button" className={`btn btn-chip${hold === value ? ' active' : ''}`} aria-pressed={hold === value} onClick={() => chooseHold(value)}>{HOLD_LABEL[value]}</button>
+            ))}
+          </div>
           <div className="fb-row" role="group" aria-label="Grafik">
             <span className="fb-sub">Grafik</span>
             {GRAPHICS.map(({ value, label }) => (

@@ -17,6 +17,13 @@ export const SPEED_SPAN = 0.14;
 export const KEEPER_SPEED_BASE = 13;
 export const KEEPER_SPEED_SPAN = 6;
 export const ACCEL = 10;
+/** Der selbst gesteuerte Spieler reagiert schneller auf den Joystick als die Mitspieler der KI. */
+export const ACCEL_HUMAN = 16;
+/**
+ * Verteidigen: Ist ein Mitspieler dem Ball um mindestens so viel näher als der gesteuerte, übernimmt er von selbst.
+ * Der Abstand verhindert, dass die Steuerung zwischen zwei etwa gleich nahen Spielern hin- und herspringt.
+ */
+export const AUTO_SWITCH_MARGIN = 9;
 export const TURN_RATE = 16;
 export const FACE_DEAD = 0.2;
 export const FACE_SPEED = 1.5;
