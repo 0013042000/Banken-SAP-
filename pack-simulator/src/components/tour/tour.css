@@ -1,0 +1,45 @@
+/* Rundgang „Was ist neu?“: liegt über der ganzen App. */
+.tour { position: fixed; inset: 0; z-index: 30; overflow-y: auto; -webkit-overflow-scrolling: touch; background: radial-gradient(circle at 50% 0%, #14265a, #070b16 62%); color: var(--text); }
+.tour-play { overflow: hidden; }
+.tour-inner { width: 100%; max-width: 520px; margin: 0 auto; padding: calc(18px + var(--sat)) 16px calc(28px + var(--sab)); display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.tour-inner > .btn-big { margin-top: 4px; }
+.tour-kicker { margin: 0; font-size: 0.78rem; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase; color: var(--gold); text-align: center; }
+.tour-title { margin: 0; font-size: 1.5rem; line-height: 1.2; text-align: center; }
+.tour-text { margin: 0; color: var(--muted); line-height: 1.5; text-align: center; }
+.tour-hint { margin: 0; color: #ffb454; font-size: 0.88rem; text-align: center; }
+.tour-plan { margin: 0; padding: 12px 14px 12px 34px; width: 100%; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); display: grid; gap: 8px; line-height: 1.4; }
+.tour-plan b { color: var(--gold); }
+
+.tour-dots { list-style: none; margin: 0; padding: 0; display: flex; gap: 8px; }
+.tour-dots li { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 0.8rem; font-weight: 800; background: rgba(255,255,255,0.08); color: var(--muted); border: 2px solid transparent; }
+.tour-dots li.is-now { border-color: var(--gold); color: #fff; }
+.tour-dots li.is-done { background: #2fbf71; color: #04130a; }
+
+.tour-quote { margin: 0; width: 100%; padding: 10px 14px; border-left: 4px solid var(--neon); border-radius: 0 12px 12px 0; background: rgba(56,242,255,0.08); font-style: italic; line-height: 1.45; }
+.tour-quote span { display: block; font-style: normal; font-size: 0.74rem; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: var(--neon); margin-bottom: 4px; }
+.tour-quote-plain { font-style: normal; }
+.tour-before { margin: 0; width: 100%; border-radius: 14px; overflow: hidden; border: 1px solid rgba(255,90,54,0.6); background: #0a0f1f; }
+.tour-before img { display: block; width: 100%; max-height: 300px; object-fit: contain; background: #050912; filter: saturate(0.75); }
+.tour-before figcaption { padding: 9px 12px; font-size: 0.9rem; line-height: 1.4; }
+.tour-before b, .tour-now > b { display: inline-block; margin-right: 8px; padding: 2px 8px; border-radius: 6px; font-size: 0.7rem; font-weight: 900; letter-spacing: 1px; text-transform: uppercase; }
+.tour-before b { background: #ff5a36; color: #1a0700; }
+.tour-now { width: 100%; padding: 10px 12px; border-radius: 14px; border: 1px solid rgba(47,191,113,0.7); background: rgba(47,191,113,0.1); }
+.tour-now > b { background: #2fbf71; color: #04130a; }
+.tour-now ul { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 4px; line-height: 1.4; }
+
+.tour-ratings { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tour-rating { min-height: 84px; border-radius: 16px; border: 2px solid var(--line); background: var(--panel); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-weight: 800; font-size: 0.92rem; padding: 8px; }
+.tour-rating span { font-size: 1.9rem; line-height: 1; }
+.tour-rating.is-picked { border-color: var(--gold); background: rgba(245,197,66,0.16); box-shadow: 0 0 16px rgba(245,197,66,0.3); }
+.tour-label { align-self: flex-start; font-size: 0.85rem; font-weight: 700; color: var(--muted); }
+.tour-input { width: 100%; min-height: 48px; border-radius: 12px; border: 1px solid var(--line); background: rgba(0,0,0,0.35); color: var(--text); padding: 10px 12px; font: inherit; font-size: 1rem; resize: vertical; }
+.tour-summary { font-size: 0.85rem; line-height: 1.45; white-space: pre-wrap; }
+.tour-stars { display: flex; gap: 6px; }
+.tour-star { width: 52px; height: 52px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); font-size: 1.7rem; line-height: 1; color: rgba(255,255,255,0.25); padding: 0; }
+.tour-star.is-on { color: var(--gold); border-color: rgba(245,197,66,0.7); }
+
+/* Einstieg im Bereich „Spielen“ */
+.tour-card { width: 100%; max-width: 640px; min-height: 64px; border-radius: 16px; border: 2px solid rgba(47,191,113,0.75); background: rgba(47,191,113,0.12); display: flex; align-items: center; gap: 12px; padding: 10px 14px; text-align: left; }
+.tour-card-icon { font-size: 1.7rem; }
+.tour-card-name { display: block; font-weight: 800; }
+.tour-card-sub { display: block; font-size: 0.82rem; color: var(--muted); }

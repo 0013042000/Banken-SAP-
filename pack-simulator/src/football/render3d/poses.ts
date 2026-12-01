@@ -55,3 +55,15 @@ export const dazedPose = (t: number): Pose => pose({
 export const sadPose = (t: number): Pose => pose({
   headX: 0.38, spineX: 0.14, shLz: 0.55, shRz: 0.55, elL: 1.5, elR: 1.5, shLx: 0.25, shRx: 0.25, spineY: 0.03 * Math.sin(t * 1.3),
 });
+
+/** Hechtsprung des Torwarts: Arme gestreckt über den Kopf, Körper lang. Die Schräglage setzt die Figur selbst. */
+export const divePose = (u: number): Pose => {
+  const out = smooth(u / 0.18) * (1 - smooth((u - 0.72) / 0.28));
+  return pose({
+    shLx: -2.85 * out, shRx: -2.85 * out, shLz: 0.18, shRz: 0.18, elL: 0.12, elR: 0.12,
+    hipLz: 0.12 * out, hipRz: 0.3 * out, knL: 0.25 * out, knR: 0.55 * out, headX: -0.25 * out, rootY: 0.28 * out,
+  });
+};
+
+/** Wie weit der Hechtsprung gerade ausgeführt ist (0 = steht, 1 = liegt quer in der Luft). */
+export const diveReach = (u: number): number => smooth(u / 0.22) * (1 - smooth((u - 0.7) / 0.3));

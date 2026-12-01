@@ -9,10 +9,10 @@ import {
   type Texture,
 } from 'three';
 import type { Renderer, RenderView, ScreenPoint } from '../render';
-import { NONE, Phase, PLAYER_COUNT, teamOf, type Frame, type SimEvent, type TeamId } from '../sim/index.ts';
+import { KICKOFF_COUNTDOWN, NONE, Phase, PLAYER_COUNT, TEAM_SIZE, teamOf, type Frame, type SimEvent, type TeamId } from '../sim/index.ts';
 import { basisFor, type CameraMode, type ViewBasis } from '../view';
 import { createFigure, FIGURE_HEIGHT, type Figure, type Mood } from './figures';
-import { createStadium, HALF_H, HALF_W, type StandSide } from './stadium';
+import { createStadium, GOAL_HEIGHT, HALF_H, HALF_W, type StandSide } from './stadium';
 
 export interface Scene3dOptions {
   /** Karten-Kennungen der zehn Spieler in Spielerreihenfolge (für Hautton, Frisur, Statur). */
@@ -39,6 +39,16 @@ const RIGS: Readonly<Record<CameraMode, Rig>> = {
   side: { fov: 31, back: 66, height: 40, ahead: 1, sideFollow: 1, reachForward: 16, reachSide: HALF_W - 30 },
   behind: { fov: 50, back: 50, height: 50, ahead: 7, sideFollow: 0.85, reachForward: HALF_W - 12, reachSide: HALF_H - 10 },
 };
+/** Wiederholung: tiefer und näher am Ball, schräg von hinten – ein anderer Blick als im Spiel. */
+const REPLAY_RIG: Rig = { fov: 36, back: 30, height: 13, ahead: 6, sideFollow: 1, reachForward: HALF_W + 4, reachSide: HALF_H };
+const REPLAY_SLANT = 0.55;
+const REPLAY_FOV_UPRIGHT = 58;
+/** Anflug beim ersten Anpfiff: Die Kamera kommt von hoch oben aus der Stadionecke. */
+const INTRO_HEIGHT = 92;
+const INTRO_BACK = 118;
+const INTRO_SIDE = 64;
+const SHAKE_SECONDS = 0.7;
+const SHAKE_SIZE = 0.55;
 /** Beim Torjubel rückt die Kamera näher an den Schützen. */
 const CHEER_ZOOM = 0.5;
 const LOOK_AHEAD = 9;
@@ -74,6 +84,25 @@ const shadowTexture = (): Texture => canvasTexture(64, (g) => {
   const grad = g.createRadialGradient(32, 32, 2, 32, 32, 32);
   grad.addColorStop(0, 'rgba(0,0,0,0.9)'); grad.addColorStop(0.55, 'rgba(0,0,0,0.5)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+});
+
+/**
+ * Schatten unter Flutlicht: Vier Masten werfen vier lange, schwache Schatten kreuzförmig vom Spieler weg,
+ * dazu ein dunkler Fleck direkt unter den Füßen. Das ist ein Bild, kein berechneter Schatten.
+ */
+const floodlightShadow = (): Texture => canvasTexture(256, (g) => {
+  g.clearRect(0, 0, 256, 256);
+  [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75].forEach((angle) => {
+    g.save();
+    g.translate(128, 128); g.rotate(angle); g.translate(58, 0); g.scale(1, 0.2);
+    const arm = g.createRadialGradient(0, 0, 2, 0, 0, 62);
+    arm.addColorStop(0, 'rgba(0,0,0,0.42)'); arm.addColorStop(0.6, 'rgba(0,0,0,0.2)'); arm.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = arm; g.beginPath(); g.arc(0, 0, 62, 0, Math.PI * 2); g.fill();
+    g.restore();
+  });
+  const core = g.createRadialGradient(128, 128, 2, 128, 128, 44);
+  core.addColorStop(0, 'rgba(0,0,0,0.7)'); core.addColorStop(0.6, 'rgba(0,0,0,0.32)'); core.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = core; g.fillRect(84, 84, 88, 88);
 });
 
 const ballTexture = (): Texture => canvasTexture(128, (g) => {
@@ -119,8 +148,9 @@ export const createRenderer3d = (canvas: HTMLCanvasElement, options: Scene3dOpti
   scene.add(stadium.root);
 
   const shadowMap = shadowTexture();
+  const figureShadow = floodlightShadow();
   const figures: Figure[] = Array.from({ length: PLAYER_COUNT }, (_, i) => {
-    const figure = createFigure(i, options.cardIds[i] ?? '', options.myTeam, shadowMap);
+    const figure = createFigure(i, options.cardIds[i] ?? '', options.myTeam, figureShadow);
     scene.add(figure.root);
     return figure;
   });
@@ -162,6 +192,13 @@ export const createRenderer3d = (canvas: HTMLCanvasElement, options: Scene3dOpti
   let resized = true;
   let lastBallX = Number.NaN;
   let lastBallZ = Number.NaN;
+  let lastFrame: Frame | null = null;
+  let shakeAt = Number.NEGATIVE_INFINITY;
+  let kickoffSeen = false;
+  const introFrom = new Vector3();
+  const introLook = new Vector3();
+  const rigPos = new Vector3();
+  const rigLook = new Vector3();
   const probe = new Vector3();
   const axis = new Vector3();
 
@@ -213,24 +250,53 @@ export const createRenderer3d = (canvas: HTMLCanvasElement, options: Scene3dOpti
   };
 
   /** Blickpunkt: der Ball, etwas voraus in Spielrichtung der ballführenden Mannschaft, begrenzt aufs Feld. */
-  const aim = (frame: Frame, view: RenderView, basis: ViewBasis, rig: Rig, dt: number): void => {
-    const celebrating = frame.phase === Phase.Goal && scorer !== NONE && frame.players[scorer];
+  const aim = (frame: Frame, view: RenderView, basis: ViewBasis, time: number, dt: number): void => {
+    const rig = view.replay ? REPLAY_RIG : RIGS[view.camera];
+    const celebrating = !view.replay && frame.phase === Phase.Goal && scorer !== NONE && frame.players[scorer];
     const subject = celebrating ? frame.players[scorer].pos : frame.ball.pos;
     const { owner } = frame.ball;
-    const towards = owner === NONE || celebrating ? 0 : (teamOf(owner) === 0 ? LOOK_AHEAD : -LOOK_AHEAD);
+    const towards = owner === NONE || celebrating || view.replay ? 0 : (teamOf(owner) === 0 ? LOOK_AHEAD : -LOOK_AHEAD);
     const relX = subject.x + towards - HALF_W;
     const relY = subject.y - HALF_H;
-    const forward = clamp(relX * basis.forwardX + relY * basis.forwardY, -rig.reachForward, rig.reachForward);
-    const side = clamp((relX * basis.rightX + relY * basis.rightY) * rig.sideFollow, -rig.reachSide, rig.reachSide);
-    probe.set(basis.forwardX * forward + basis.rightX * side, 0, basis.forwardY * forward + basis.rightY * side);
+    // In der Wiederholung schaut die Kamera schräg in Angriffsrichtung des Balls – unabhängig von der Spielansicht.
+    const goalwards = relX >= 0 ? 1 : -1;
+    const slant = relY >= 0 ? -REPLAY_SLANT : REPLAY_SLANT;
+    const norm = Math.hypot(1, REPLAY_SLANT);
+    const fx = view.replay ? goalwards / norm : basis.forwardX;
+    const fy = view.replay ? slant / norm : basis.forwardY;
+    const rx = view.replay ? -fy : basis.rightX;
+    const ry = view.replay ? fx : basis.rightY;
+    const forward = clamp(relX * fx + relY * fy, -rig.reachForward, rig.reachForward);
+    const side = clamp((relX * rx + relY * ry) * rig.sideFollow, -rig.reachSide, rig.reachSide);
+    probe.set(fx * forward + rx * side, 0, fy * forward + ry * side);
     const jump = probe.distanceTo(focus) > CAMERA_SNAP || Number.isNaN(lastTime);
     focus = jump ? probe.clone() : focus.lerp(probe, 1 - Math.exp(-dt * CAMERA_EASE));
     zoom += ((celebrating ? CHEER_ZOOM : 1) - zoom) * (1 - Math.exp(-dt * 3));
-    camera.position.set(focus.x - basis.forwardX * rig.back * zoom, rig.height * zoom, focus.z - basis.forwardY * rig.back * zoom);
-    camera.lookAt(focus.x + basis.forwardX * rig.ahead * zoom, celebrating ? FIGURE_HEIGHT * 0.5 : 0, focus.z + basis.forwardY * rig.ahead * zoom);
-    if (camera.fov !== rig.fov) { camera.fov = rig.fov; camera.updateProjectionMatrix(); }
-    stadium.hideSide(sideBehindCamera(basis));
-    void view;
+    rigPos.set(focus.x - fx * rig.back * zoom, rig.height * zoom, focus.z - fy * rig.back * zoom);
+    rigLook.set(focus.x + fx * rig.ahead * zoom, celebrating ? FIGURE_HEIGHT * 0.5 : 0, focus.z + fy * rig.ahead * zoom);
+
+    // Erster Anpfiff: Anflug aus der Stadionecke, der mit dem Countdown in die Spielansicht übergeht.
+    const firstKickoff = frame.phase === Phase.Kickoff && frame.score[0] + frame.score[1] === 0 && !kickoffSeen;
+    if (frame.phase === Phase.Play) kickoffSeen = true;
+    const arrive = firstKickoff ? clamp(1 - frame.phaseTime / KICKOFF_COUNTDOWN, 0, 1) : 1;
+    const eased = arrive * arrive * (3 - 2 * arrive);
+    introFrom.set(-basis.forwardX * INTRO_BACK + basis.rightX * INTRO_SIDE, INTRO_HEIGHT, -basis.forwardY * INTRO_BACK + basis.rightY * INTRO_SIDE);
+    introLook.set(0, 0, 0);
+    camera.position.copy(introFrom).lerp(rigPos, eased);
+    rigLook.copy(introLook.lerp(rigLook, eased));
+
+    // Kurzes Wackeln, wenn der Ball im Netz einschlägt.
+    const shake = Math.max(0, 1 - (time - shakeAt) / SHAKE_SECONDS);
+    if (shake > 0) {
+      camera.position.x += Math.sin(time * 71) * SHAKE_SIZE * shake;
+      camera.position.y += Math.cos(time * 83) * SHAKE_SIZE * shake;
+    }
+    camera.lookAt(rigLook);
+    // Hochkant ist das Bild schmal: Die Wiederholung braucht dort einen weiteren Winkel, damit Schütze, Ball und Tor ins Bild passen.
+    const fov = view.replay && camera.aspect < 1 ? REPLAY_FOV_UPRIGHT : rig.fov;
+    if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+    // Auch beim Anflug bleibt die Tribüne auf der Kameraseite weg, sonst verdeckt ihr Dach das halbe Feld.
+    stadium.hideSide(view.replay ? null : sideBehindCamera(basis));
   };
 
   /** Bricht die Bildrate ein, wird in kleineren Schritten gröber gezeichnet statt zu ruckeln. */
@@ -273,12 +339,15 @@ export const createRenderer3d = (canvas: HTMLCanvasElement, options: Scene3dOpti
       figures.forEach((figure, i) => {
         const player = frame.players[i];
         if (!player) return;
-        figure.update({ player, holding: frame.ball.held && frame.ball.owner === i, mood: moodOf(frame, i), scorer: i === scorer }, dt, time);
+        figure.update({ player, holding: frame.ball.held && frame.ball.owner === i, mood: moodOf(frame, i), scorer: i === scorer, ball: frame.ball.pos }, dt, time);
       });
       placeBall(frame, dt);
-      aim(frame, view, basis, RIGS[view.camera], dt);
+      aim(frame, view, basis, time, dt);
       camera.updateMatrixWorld();
       placeMarker(frame, time);
+      if (view.replay) { marker.visible = false; anchor = null; }
+      stadium.update(time);
+      lastFrame = frame;
       renderer.render(scene, camera);
       watchSpeed(dt);
       lastTime = time;
@@ -287,8 +356,18 @@ export const createRenderer3d = (canvas: HTMLCanvasElement, options: Scene3dOpti
       if (event.type === 'pass') figures[event.player]?.act('kick', 0.35);
       if (event.type === 'shot') figures[event.player]?.act('kick', 1);
       if (event.type === 'tackle') figures[event.player]?.act('tackle', 1);
-      if (event.type === 'save') figures[event.player]?.act('save', 1);
-      if (event.type === 'goal') { cheering = event.team; scorer = event.own ? NONE : event.player; }
+      const ballAt = lastFrame?.ball;
+      if (event.type === 'save') figures[event.player]?.act('dive', 1, ballAt?.pos);
+      if (event.type === 'goal') {
+        cheering = event.team;
+        scorer = event.own ? NONE : event.player;
+        // Der geschlagene Torwart hechtet dem Ball hinterher, das Netz beult sich aus, das Publikum springt auf.
+        const beaten = event.team === 0 ? TEAM_SIZE : 0;
+        figures[beaten]?.act('dive', 1, ballAt?.pos);
+        const now = performance.now() / 1000;
+        shakeAt = now;
+        if (ballAt) stadium.goal(event.team === 0, ballAt.pos.y - HALF_H, Math.min(GOAL_HEIGHT - 0.6, 0.8 + ballAt.z), now);
+      }
     },
     anchor: (): ScreenPoint | null => anchor,
     dispose: (): void => {
@@ -297,7 +376,7 @@ export const createRenderer3d = (canvas: HTMLCanvasElement, options: Scene3dOpti
       stadium.dispose();
       [ballGeo, ballShadowGeo, ringGeo].forEach((g) => g.dispose());
       [ballMat, ballShadowMat, markerMat, ringMat].forEach((m) => m.dispose());
-      [shadowMap, ballMap, arrowMap].forEach((t) => t.dispose());
+      [shadowMap, figureShadow, ballMap, arrowMap].forEach((t) => t.dispose());
       renderer.dispose();
     },
   };

@@ -92,14 +92,19 @@ const humanAction = (state: MatchState, player: number, aim: Vec, stickActive: b
   return pressed & PASS_BIT ? choosePass(state, player, aim, stickActive) : IDLE;
 };
 
-/** Wunsch des menschlich gesteuerten Spielers; ein angespielter Spieler läuft dem Ball von selbst entgegen. */
+/**
+ * Wunsch des menschlich gesteuerten Spielers; ein angespielter Spieler läuft dem Ball von selbst entgegen.
+ * Bei hohen Bällen gilt das auch gegen den Joystick: Wer dem Ball entgegenläuft, steht sonst unter der Flugbahn,
+ * der Ball fliegt über ihn hinweg und rollt ins Aus. Sobald der Ball unten ist, steuert wieder der Mensch.
+ */
 const humanIntent = (state: MatchState, player: number, input: TeamInput, pressed: number, released: number): Intent => {
   const p = state.players[player];
   const stick = vec(input.moveX, input.moveY);
   const stickActive = len(stick) > T.STICK_DEAD;
   const aim = stickActive ? unit(stick, p.dir) : p.dir;
   const owns = state.ball.owner === player;
-  const receiving = !stickActive && state.ball.owner === NONE && state.ball.passTo === player;
+  const called = state.ball.owner === NONE && state.ball.passTo === player;
+  const receiving = called && (!stickActive || state.ball.z > T.RECEIVE_ASSIST_Z);
   return {
     move: receiving ? moveTo(p.pos, interceptPoint(state, player).point) : stick,
     act: owns ? humanAction(state, player, aim, stickActive, pressed, released) : IDLE,

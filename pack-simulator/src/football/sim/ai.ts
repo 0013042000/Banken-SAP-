@@ -193,7 +193,9 @@ const viewFor = (state: MatchState, team: TeamId): TeamView => {
   // deckt eng: Alle ordnen sich auf ihren Positionen, damit der Angespielte den Ball in Ruhe annehmen kann.
   const settled = possession === Possession.Opp && state.ball.held;
   const keeperThrow = keeperThrowInFlight(state, team);
-  const calm = settled || keeperThrow;
+  // Gleiches gilt kurz nach der Annahme des Abwurfs und nach einem Neustart: Der Ballführende bekommt Luft zum Loslaufen.
+  const sheltered = possession === Possession.Opp && state.ball.protect > T.SHELTER_ABOVE;
+  const calm = settled || keeperThrow || sheltered;
   const roles = calm ? NO_ROLES : ROLE_PICKERS[possession]({ state, team, human, tuning, ranked });
   const marks = possession === Possession.Own || calm ? NO_MARKS : assignMarks(state, team, [roles.chaser, roles.cover, human]);
   return { team, tuning, human, possession, ...roles, marks };

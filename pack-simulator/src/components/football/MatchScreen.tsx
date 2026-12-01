@@ -3,13 +3,14 @@ import { createMatchAudio, type MatchAudio } from '../../football/audio';
 import { loadGraphics, saveGraphics, type Graphics } from '../../football/graphics';
 import { goalText, hudOf, sameHud, type Hud } from '../../football/hud';
 import { createInput } from '../../football/input';
-import type { MatchDriver } from '../../football/match';
+import { testSpeed, type MatchDriver } from '../../football/match';
 import { createRadar } from '../../football/radar';
 import { createRenderer, type PlayerLook, type Renderer, type RenderView } from '../../football/render';
 import { basisFor, cameraModeFor, orientInput, type CameraMode } from '../../football/view';
 import { lookFor } from '../../data/looks';
 import { PLAYER_BY_ID } from '../../data/players';
-import { NONE, Phase, type Frame, type SimEvent, type TeamInput } from '../../football/sim/index.ts';
+import { CENTER, NONE, Phase, PITCH_W, TICKS_PER_SECOND, type Frame, type SimEvent, type TeamInput } from '../../football/sim/index.ts';
+import { advanceMission, MISSION_TEXT, startMission, type MissionId, type MissionProgress } from '../../tour/missions';
 import { markWebglFailed } from '../../walkout/support';
 import { Modal } from '../Modal';
 
@@ -24,6 +25,27 @@ interface Props {
   readonly statusLabel: string | null;
   readonly onEnded: () => void;
   readonly onQuit: () => void;
+  /** Aufgabe aus dem Rundgang: wird über dem Feld angezeigt und am laufenden Spiel geprüft. */
+  readonly mission?: MissionId | null;
+  readonly onMission?: (outcome: MissionOutcome) => void;
+}
+
+/** Ausgang einer Aufgabe: geschafft (mit Spielsekunden), nochmal versuchen oder übersprungen. */
+export type MissionOutcome =
+  | { readonly kind: 'done'; readonly seconds: number }
+  | { readonly kind: 'retry' }
+  | { readonly kind: 'skip' };
+
+/** Ein Bild der letzten Sekunden samt seiner Ereignisse, für die Wiederholung nach einem Tor. */
+interface Taped {
+  readonly frame: Frame;
+  readonly events: readonly SimEvent[];
+}
+
+interface Replay {
+  readonly tape: readonly Taped[];
+  readonly startedMs: number;
+  shown: number;
 }
 
 interface LockedStyles {
@@ -33,6 +55,23 @@ interface LockedStyles {
 
 const ENDED_DELAY_MS = 2600;
 const PERCENT = 100;
+/** Wiederholung: die letzten Sekunden vor dem Tor, in halber Geschwindigkeit, erst nach kurzem Jubel. */
+const TAPE_SECONDS = 3.6;
+const REPLAY_RATE = 0.5;
+const REPLAY_AFTER_MS = 1100;
+const MS = 1000;
+const CROWD_EVERY = 8;
+
+/** Stimmung: je näher der Ball an einem der Tore, desto lauter das Publikum. */
+const excitement = (frame: Frame): number => {
+  if (frame.phase === Phase.Goal) return 1;
+  const fromGoal = Math.min(frame.ball.pos.x, PITCH_W - frame.ball.pos.x);
+  const narrow = 1 - Math.min(1, Math.abs(frame.ball.pos.y - CENTER.y) / CENTER.y);
+  return Math.max(0, 1 - fromGoal / CENTER.x) * (0.5 + 0.5 * narrow);
+};
+
+const sameChecks = (a: MissionProgress, b: MissionProgress): boolean =>
+  a.status === b.status && a.checks.every((check, i) => check.done === b.checks[i]?.done);
 const GRAPHICS: readonly { readonly value: Graphics; readonly label: string }[] = [
   { value: '3d', label: '3D-Stadion' },
   { value: '2d', label: 'Einfach' },
@@ -67,7 +106,7 @@ const lookOfCard = (cardId: string): PlayerLook => {
   return { skin: look.skin, hair: look.hairColor, bald: look.hair === 'glatze' };
 };
 
-export const MatchScreen = ({ driver, muted, online, notice, statusLabel, onEnded, onQuit }: Props): ReactElement => {
+export const MatchScreen = ({ driver, muted, online, notice, statusLabel, onEnded, onQuit, mission = null, onMission }: Props): ReactElement => {
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const radarRef = useRef<HTMLCanvasElement>(null);
@@ -90,6 +129,9 @@ export const MatchScreen = ({ driver, muted, online, notice, statusLabel, onEnde
   const [paused, setPausedState] = useState(false);
   const [graphics, setGraphicsState] = useState<Graphics>(loadGraphics);
   const [loading, setLoading] = useState(true);
+  const [replaying, setReplaying] = useState(false);
+  const [task, setTask] = useState<MissionProgress | null>(() => (mission ? startMission(mission) : null));
+  const skipReplayRef = useRef(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [canFullscreen] = useState(() => document.fullscreenEnabled);
 
@@ -200,12 +242,75 @@ export const MatchScreen = ({ driver, muted, online, notice, statusLabel, onEnde
       tagFillRef.current?.style.setProperty('width', `${Math.round(level * PERCENT)}%`);
     };
 
+    const speed = testSpeed();
+    let tape: Taped[] = [];
+    let replay: Replay | null = null;
+    let replayDueMs: number | null = null;
+    let progress: MissionProgress | null = mission ? startMission(mission) : null;
+    let lastTick: number | null = null;
+    let frameCount = 0;
+
+    /** Zeichnet die Aufnahme der letzten Sekunden noch einmal ab, langsamer und aus anderer Kamera. */
+    const showReplay = (running: Replay, now: number, view: RenderView): void => {
+      const first = running.tape[0];
+      const active = renderer;
+      if (!first || !active) return;
+      const wantedTick = first.frame.tick + ((now - running.startedMs) / MS) * TICKS_PER_SECOND * REPLAY_RATE * speed;
+      const upTo = running.tape.findIndex((entry) => entry.frame.tick >= wantedTick);
+      const index = upTo < 0 ? running.tape.length - 1 : upTo;
+      running.tape.slice(running.shown, index + 1).forEach((entry) => entry.events.forEach((event) => active.onEvent(event)));
+      running.shown = index + 1;
+      const entry = running.tape[index] ?? first;
+      active.draw(entry.frame, { ...view, replay: true });
+      radar?.draw(entry.frame, basisFor({ mode, flip }), meta.myTeam);
+      tag.hidden = true;
+      if (upTo >= 0 && !skipReplayRef.current) return;
+      replay = null;
+      skipReplayRef.current = false;
+      setReplaying(false);
+      driver.setPaused(pausedRef.current && !online);
+    };
+
+    /** Nach einem Tor startet die Wiederholung, sobald der erste Jubel durch ist. Online läuft das Spiel weiter. */
+    const maybeReplay = (frame: Frame, events: readonly SimEvent[], now: number): void => {
+      if (online) return;
+      if (events.some((event) => event.type === 'goal')) replayDueMs = now + REPLAY_AFTER_MS / speed;
+      if (replayDueMs === null || now < replayDueMs) return;
+      replayDueMs = null;
+      if (frame.phase !== Phase.Goal || tape.length < 2) return;
+      replay = { tape, startedMs: now, shown: 0 };
+      tape = [];
+      skipReplayRef.current = false;
+      setReplaying(true);
+      (globalThis as Record<string, unknown>).__sawReplay = true;
+      driver.setPaused(true);
+    };
+
+    /** Prüft die Aufgabe des Rundgangs am laufenden Spiel; bei Erfolg oder Fehlschlag hält das Spiel an. */
+    const checkMission = (frame: Frame, events: readonly SimEvent[]): void => {
+      if (!mission || !progress || progress.status !== 'running') return;
+      const dt = lastTick === null ? 0 : Math.max(0, frame.tick - lastTick) / TICKS_PER_SECOND;
+      const next = advanceMission(mission, progress, { frame, events, myTeam: meta.myTeam, dt });
+      const changed = !sameChecks(progress, next);
+      progress = next;
+      if (changed) setTask(next);
+      if (next.status !== 'running') driver.setPaused(true);
+    };
+
     const loop = (now: number): void => {
       raf = requestAnimationFrame(loop);
       if (!renderer) return;
       const view: RenderView = { flip, myTeam: meta.myTeam, names, looks, camera: mode };
+      if (replay) { showReplay(replay, now, view); return; }
       const frame = driver.advance(now, sample);
-      driver.drainEvents().forEach(onEvent);
+      const events = driver.drainEvents();
+      events.forEach(onEvent);
+      tape = [...tape.filter((entry) => entry.frame.tick > frame.tick - TAPE_SECONDS * TICKS_PER_SECOND), { frame, events }];
+      checkMission(frame, events);
+      lastTick = frame.tick;
+      maybeReplay(frame, events, now);
+      frameCount += 1;
+      if (frameCount % CROWD_EVERY === 0) audioRef.current?.crowd(excitement(frame));
       renderer.draw(frame, view);
       placeTag(frame);
       radar?.draw(frame, basisFor({ mode, flip }), meta.myTeam);
@@ -250,7 +355,7 @@ export const MatchScreen = ({ driver, muted, online, notice, statusLabel, onEnde
       renderer?.dispose();
       canvas.remove();
     };
-  }, [driver, graphics, setPaused]);
+  }, [driver, graphics, mission, online, setPaused]);
 
   const toggleFullscreen = async (): Promise<void> => {
     audioRef.current?.unlock();
@@ -297,7 +402,7 @@ export const MatchScreen = ({ driver, muted, online, notice, statusLabel, onEnde
         <span className="fb-tag-name" ref={tagNameRef} />
         <span className="fb-tag-power" ref={tagPowerRef}><i ref={tagFillRef} /></span>
       </div>
-      {hud?.banner && (
+      {hud?.banner && !replaying && (
         <div className="fb-banner" data-testid="fb-banner">
           <strong>{hud.banner}</strong>
           {hud.detail && <span>{hud.detail}</span>}
@@ -315,6 +420,32 @@ export const MatchScreen = ({ driver, muted, online, notice, statusLabel, onEnde
           <button type="button" tabIndex={-1} className="fb-action fb-action-shoot" ref={shootRef}>Schuss<small className="fb-action-hint">halten</small></button>
         </div>
       </div>
+
+      {mission && task && (
+        <div className="fb-mission" data-testid="fb-mission" data-status={task.status}>
+          <strong>Aufgabe: {MISSION_TEXT[mission].task}</strong>
+          <ul>
+            {task.checks.map((check) => (
+              <li key={check.label} className={check.done ? 'is-done' : ''}>{check.done ? '✔' : '○'} {check.label}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {replaying && (
+        <button type="button" className="fb-replay" data-testid="fb-replay" onClick={() => { skipReplayRef.current = true; }}>
+          <span className="fb-replay-badge">● Wiederholung</span>
+          <span className="fb-replay-skip">Tippen zum Überspringen</span>
+        </button>
+      )}
+      {mission && task && task.status !== 'running' && !replaying && (
+        <div className="fb-mission-end" data-testid="fb-mission-end" role="dialog" aria-label="Aufgabe beendet">
+          <strong>{task.status === 'done' ? 'Geschafft!' : 'Fast!'}</strong>
+          <p>{task.status === 'done' ? MISSION_TEXT[mission].title : MISSION_TEXT[mission].retry}</p>
+          {task.status === 'done'
+            ? <button type="button" className="btn btn-primary btn-big" onClick={() => onMission?.({ kind: 'done', seconds: task.seconds })}>Weiter</button>
+            : <button type="button" className="btn btn-primary btn-big" onClick={() => onMission?.({ kind: 'retry' })}>Nochmal versuchen</button>}
+        </div>
+      )}
 
       {loading && <div className="fb-loading" role="status">Stadion wird aufgebaut …</div>}
 
@@ -334,7 +465,8 @@ export const MatchScreen = ({ driver, muted, online, notice, statusLabel, onEnde
           <p className="fb-keys">Ruckelt das Spiel, hilft „Einfach“: die Draufsicht ohne Stadion.</p>
           <div className="modal-actions">
             <button type="button" className="btn btn-primary" onClick={() => setPaused(false)}>Weiter</button>
-            <button type="button" className="btn btn-danger" onClick={onQuit}>Spiel beenden</button>
+            {mission && <button type="button" className="btn btn-secondary" onClick={() => onMission?.({ kind: 'skip' })}>Aufgabe überspringen</button>}
+            <button type="button" className="btn btn-danger" onClick={onQuit}>{mission ? 'Rundgang verlassen' : 'Spiel beenden'}</button>
           </div>
         </Modal>
       )}

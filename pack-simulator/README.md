@@ -65,6 +65,7 @@ PORT=8787 npm run server      # danach http://<adresse>:8787 auf beiden Geräten
 | `src/football/sim/` | Deterministische Spielsimulation (läuft im Browser und im Server) |
 | `src/football/render3d/` | Räumliche Darstellung des Spiels (Stadion, Figuren, Kamera), wird erst beim Anpfiff nachgeladen |
 | `src/football/render.ts`, `radar.ts`, `view.ts` | Einfache Draufsicht als Ersatz ohne WebGL, Übersichtskarte, Blickrichtung und Steuerung |
+| `src/tour/`, `src/components/tour/` | Rundgang „Was ist neu?“: Stationen mit Vorher-Bild, Aufgabe im echten Spiel, Bewertung und Feedback-Text |
 | `src/football/net/`, `server/` | Protokoll, Client und Spielserver für das Online-Spiel |
 | `src/components/` | Oberfläche der Bereiche |
 

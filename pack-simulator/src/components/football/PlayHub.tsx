@@ -2,6 +2,7 @@ import { useState, type ReactElement } from 'react';
 import type { Player } from '../../data/players';
 import type { PlayHubProps } from '../../football/contract';
 import '../../football/football.css';
+import '../tour/tour.css';
 import { opponentName, pickOpponents, toTeam } from '../../football/lineup';
 import { createLocalMatch, scorerLines, type LocalMatch } from '../../football/match';
 import { roomCodeFromHash } from '../../football/net/protocol';
@@ -42,7 +43,7 @@ const buildConfig = (mine: TeamSpec, theirs: TeamSpec, difficulty: Difficulty, d
 });
 
 /** Bereich „Spielen“: Fußball gegen den Computer oder online gegen einen Freund. */
-export const PlayHub = ({ squads, preselectSquadId, muted, onGoDraft, onGoTeam }: PlayHubProps): ReactElement => {
+export const PlayHub = ({ squads, preselectSquadId, muted, onGoDraft, onGoTeam, onOpenTour, tourStatus }: PlayHubProps): ReactElement => {
   const choice = useSquadChoice(squads, preselectSquadId);
   const [inviteCode] = useState(() => roomCodeFromHash(window.location.hash));
   const [screen, setScreen] = useState<Screen>(inviteCode ? 'online' : 'menu');
@@ -143,6 +144,13 @@ export const PlayHub = ({ squads, preselectSquadId, muted, onGoDraft, onGoTeam }
     <div className="mode">
       <h2 className="fb-title">Spielen</h2>
       <p className="fb-sub">Fünf gegen fünf mit deinen Karten – du steuerst immer den markierten Spieler.</p>
+      <button type="button" className="tour-card" data-testid="tour-open" onClick={onOpenTour}>
+        <span className="tour-card-icon" aria-hidden="true">🧭</span>
+        <span>
+          <span className="tour-card-name">Rundgang: Was ist neu?</span>
+          <span className="tour-card-sub">{tourStatus}</span>
+        </span>
+      </button>
       <div className="fb-modes">
         <button type="button" className="fb-mode fb-mode-ai" onClick={() => setScreen('setup')}>
           <span className="fb-mode-icon" aria-hidden="true">🤖</span>
@@ -157,7 +165,7 @@ export const PlayHub = ({ squads, preselectSquadId, muted, onGoDraft, onGoTeam }
       </div>
       <section className="fb-panel" aria-label="Steuerung">
         <h3 className="fb-panel-title">Steuerung</h3>
-        <p className="fb-sub"><b>Handy:</b> links laufen (Daumen aufsetzen und ziehen), rechts „Pass“, „Schuss“ und „Wechsel / Ball holen“. Im Querformat siehst du am meisten.</p>
+        <p className="fb-sub"><b>Handy:</b> links laufen (Daumen aufsetzen und ziehen), rechts „Pass“, „Schuss“ und „Wechsel / Ball holen“. Hochkant schaust du Richtung gegnerisches Tor, quer von der Seitenlinie.</p>
         <p className="fb-sub"><b>Schuss:</b> kurz tippen = schwacher Schuss, gedrückt halten = immer fester. Der Balken über deinem Spieler zeigt die Stärke, geschossen wird beim Loslassen.</p>
         <p className="fb-sub"><b>Tastatur:</b> WASD oder Pfeiltasten laufen · J oder Leertaste Pass · K Schuss (halten = fester) · L Wechsel / Ball holen · P oder Esc Pause.</p>
       </section>

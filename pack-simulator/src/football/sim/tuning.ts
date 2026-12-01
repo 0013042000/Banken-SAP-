@@ -55,6 +55,8 @@ export const OVERHEAD_Z = 2;
  * weiterzurollen. Vorher rollte ein Abwurf über den Mitspieler hinweg bis ins Aus. Schüsse sind ausgenommen.
  */
 export const LANDING_KEEP = 0.45;
+/** Ab dieser Ballhöhe läuft ein angespielter, vom Menschen gesteuerter Spieler von selbst zum Landepunkt. */
+export const RECEIVE_ASSIST_Z = 0.8;
 const PICKUP_SLACK = 0.25;
 export const PICKUP_DIST = PLAYER_R + BALL_R + PICKUP_SLACK;
 export const CONTROL_SPEED = 38;
@@ -100,9 +102,14 @@ export const SHOT_SOFT_ACCURACY = 0.6;
 /** Ball in den freien Raum: bleibt im Feld liegen, statt bis ins Aus zu rollen. */
 export const KICK_EDGE_GAP = 3;
 /** Spielt der Torwart ab, darf der Angespielte den Ball erst einmal in Ruhe annehmen. */
-export const KEEPER_RECEIVE_PROTECT = 1.2;
+export const KEEPER_RECEIVE_PROTECT = 2;
 /** So lange nach einem Abwurf halten sich die Gegner zurück (etwa die Flugzeit); danach wird wieder normal verteidigt. */
 export const KEEPER_THROW_CALM = 1.6;
+/**
+ * Solange der Schutz des Ballführenden über diesem Wert liegt (nur nach Abwurf-Annahme oder Neustart),
+ * läuft ihn niemand an. Darunter beginnt das normale Pressing, kurz bevor Zweikämpfe wieder möglich sind.
+ */
+export const SHELTER_ABOVE = 0.45;
 export const SHOT_BASE = 50;
 export const SHOT_SPAN = 14;
 export const SHOT_ERR_MIN = 0.03;

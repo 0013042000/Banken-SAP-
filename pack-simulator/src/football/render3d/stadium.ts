@@ -5,7 +5,7 @@
  * Koordinaten: Feld-x läuft entlang der Welt-X-Achse, Feld-y entlang der Welt-Z-Achse, die Feldmitte ist der Ursprung.
  */
 import {
-  AdditiveBlending, BoxGeometry, CanvasTexture, CircleGeometry, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial,
+  AdditiveBlending, BoxGeometry, CanvasTexture, CircleGeometry, Color, CylinderGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial,
   MeshLambertMaterial, PlaneGeometry, RepeatWrapping, RingGeometry, Sprite, SpriteMaterial, SRGBColorSpace,
   type BufferGeometry, type Material, type Texture,
 } from 'three';
@@ -17,7 +17,34 @@ export interface Stadium {
   readonly root: Group;
   /** Blendet die Tribüne und Bande auf der Kameraseite aus, damit nichts im Bild steht. */
   readonly hideSide: (side: StandSide | null) => void;
+  /** Tor gefallen: Das Netz beult sich an der Einschlagstelle aus, das Publikum springt auf. */
+  readonly goal: (rightGoal: boolean, z: number, height: number, time: number) => void;
+  /** Bewegt Netz, Publikum und Blitzlichter weiter. */
+  readonly update: (time: number) => void;
   readonly dispose: () => void;
+}
+
+interface NetState {
+  readonly right: boolean;
+  readonly geometry: PlaneGeometry;
+  hitAt: number;
+  hitAcross: number;
+  hitUp: number;
+}
+
+interface Seats {
+  readonly group: Group;
+  readonly width: number;
+  readonly front: number;
+  readonly rise: number;
+  readonly run: number;
+}
+
+interface Flash {
+  readonly sprite: Sprite;
+  readonly material: SpriteMaterial;
+  at: number;
+  next: number;
 }
 
 export const HALF_W = PITCH_W / 2;
@@ -41,6 +68,16 @@ const STAND_SLOPE = 0.92;
 const STAND_LEN = 44;
 const ROOF_DEPTH = 20;
 const STRIPE_COUNT = 13;
+const NET_COLS = 14;
+const NET_ROWS = 7;
+const NET_PUSH = 2.6;
+const NET_SECONDS = 1.6;
+const NET_SPREAD = 4.2;
+const CHEER_SECONDS = 4.5;
+const FLASH_COUNT = 14;
+const FLASH_SECONDS = 0.16;
+const CROWD_CALM = '#8d94aa';
+const CROWD_LOUD = '#e3e8f5';
 const CROWD_COLORS = ['#e9bf9d', '#cf9a72', '#f6d7c0', '#a06a43', '#2f6bff', '#ff3d5e', '#f5c542', '#ffffff', '#1c2440', '#38d6ff', '#7dff9c', '#c7c9d6'] as const;
 
 const canvasTexture = (w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): Texture => {
@@ -170,6 +207,7 @@ export const createStadium = (maxAnisotropy: number): Stadium => {
     return keep(new MeshBasicMaterial({ map, transparent: true, opacity: 0.6, side: DoubleSide, depthWrite: false }));
   };
   const goalWidth = GOAL_HALF * 2;
+  const nets: NetState[] = [];
   const postGeo = geo(new CylinderGeometry(POST_R, POST_R, GOAL_HEIGHT, 10));
   const barGeo = geo(new CylinderGeometry(POST_R, POST_R, goalWidth + POST_R * 2, 10));
   const backNet = netMat(goalWidth / 1.2, GOAL_HEIGHT / 1.2);
@@ -180,7 +218,9 @@ export const createStadium = (maxAnisotropy: number): Stadium => {
     const backX = sign * (HALF_W + GOAL_DEPTH);
     put(postGeo, postMat, lineX, GOAL_HEIGHT / 2, -GOAL_HALF); put(postGeo, postMat, lineX, GOAL_HEIGHT / 2, GOAL_HALF);
     put(barGeo, postMat, lineX, GOAL_HEIGHT, 0).rotation.x = QUARTER;
-    put(geo(new PlaneGeometry(goalWidth, GOAL_HEIGHT)), backNet, backX, GOAL_HEIGHT / 2, 0).rotation.y = QUARTER;
+    const backGeo = geo(new PlaneGeometry(goalWidth, GOAL_HEIGHT, NET_COLS, NET_ROWS));
+    put(backGeo, backNet, backX, GOAL_HEIGHT / 2, 0).rotation.y = QUARTER;
+    nets.push({ right: sign > 0, geometry: backGeo, hitAt: Number.NEGATIVE_INFINITY, hitAcross: 0, hitUp: 0 });
     put(geo(new PlaneGeometry(GOAL_DEPTH, GOAL_HEIGHT)), sideNet, (lineX + backX) / 2, GOAL_HEIGHT / 2, -GOAL_HALF);
     put(geo(new PlaneGeometry(GOAL_DEPTH, GOAL_HEIGHT)), sideNet, (lineX + backX) / 2, GOAL_HEIGHT / 2, GOAL_HALF);
     put(geo(new PlaneGeometry(GOAL_DEPTH, goalWidth)), topNet, (lineX + backX) / 2, GOAL_HEIGHT, 0).rotation.x = QUARTER;
@@ -198,6 +238,9 @@ export const createStadium = (maxAnisotropy: number): Stadium => {
   const glowMat = keep(new SpriteMaterial({ map: glow, blending: AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.85, fog: false }));
 
   const sides: Partial<Record<StandSide, Group>> = {};
+  const crowdMaps: Texture[] = [];
+  const crowdMats: MeshBasicMaterial[] = [];
+  const seats: Seats[] = [];
   const buildSide = (side: StandSide, turn: number, length: number, offset: number): void => {
     const group = new Group();
     group.rotation.y = turn;
@@ -205,13 +248,17 @@ export const createStadium = (maxAnisotropy: number): Stadium => {
     boardMap.wrapS = RepeatWrapping; boardMap.repeat.set(length / 46, 1); boardMap.needsUpdate = true;
     put(geo(new PlaneGeometry(length, BOARD_H)), keep(new MeshBasicMaterial({ map: boardMap })), 0, BOARD_H / 2, -(offset + BOARD_GAP), group);
     const crowdMap = tex(crowd.clone());
-    crowdMap.wrapS = RepeatWrapping; crowdMap.repeat.set(length / 52, 1); crowdMap.needsUpdate = true;
+    crowdMap.wrapS = RepeatWrapping; crowdMap.wrapT = RepeatWrapping; crowdMap.repeat.set(length / 52, 1); crowdMap.needsUpdate = true;
+    crowdMaps.push(crowdMap);
     const standW = length + STAND_GAP * 2 + 30;
     const rise = Math.cos(STAND_SLOPE) * STAND_LEN;
     const run = Math.sin(STAND_SLOPE) * STAND_LEN;
     const front = -(offset + STAND_GAP);
-    const stand = put(geo(new PlaneGeometry(standW, STAND_LEN)), keep(new MeshBasicMaterial({ map: crowdMap, color: '#8d94aa' })), 0, 2.4 + rise / 2, front - run / 2, group);
+    const crowdMat = keep(new MeshBasicMaterial({ map: crowdMap, color: CROWD_CALM }));
+    crowdMats.push(crowdMat);
+    const stand = put(geo(new PlaneGeometry(standW, STAND_LEN)), crowdMat, 0, 2.4 + rise / 2, front - run / 2, group);
     stand.rotation.x = -STAND_SLOPE;
+    seats.push({ group, width: standW, front, rise, run });
     put(geo(new BoxGeometry(standW, 2.4, 1)), wallMat, 0, 1.2, front, group);
     put(geo(new BoxGeometry(standW, rise + 14, 2)), wallMat, 0, (rise + 14) / 2, front - run - 1, group);
     put(geo(new BoxGeometry(standW, 1.2, ROOF_DEPTH)), roofMat, 0, rise + 14, front - run + ROOF_DEPTH / 2 - 2, group);
@@ -230,8 +277,69 @@ export const createStadium = (maxAnisotropy: number): Stadium => {
   buildSide('west', QUARTER, PITCH_H, HALF_W + GOAL_DEPTH);
   buildSide('east', -QUARTER, PITCH_H, HALF_W + GOAL_DEPTH);
 
+  // ---- Blitzlichter im Publikum: wenige kleine Lichtpunkte, die kurz aufleuchten und woanders wieder erscheinen ----
+  const rnd = seeded(97);
+  const flashMat = keep(new SpriteMaterial({ map: glow, blending: AdditiveBlending, depthWrite: false, transparent: true, opacity: 0, fog: false }));
+  const flashes: Flash[] = Array.from({ length: FLASH_COUNT }, () => {
+    const material = keep(flashMat.clone());
+    const sprite = new Sprite(material);
+    sprite.scale.setScalar(3.4);
+    return { sprite, material, at: Number.NEGATIVE_INFINITY, next: rnd() * 3 };
+  });
+  const calm = new Color(CROWD_CALM);
+  const loud = new Color(CROWD_LOUD);
+  let cheerAt = Number.NEGATIVE_INFINITY;
+
+  const moveFlash = (flash: Flash, time: number, excited: boolean): void => {
+    const seat = seats[Math.floor(rnd() * seats.length)];
+    if (!seat) return;
+    const up = 0.08 + rnd() * 0.84;
+    seat.group.add(flash.sprite);
+    flash.sprite.position.set((rnd() - 0.5) * seat.width * 0.9, 3.2 + seat.rise * up, seat.front - seat.run * up + 0.6);
+    flash.at = time;
+    flash.next = time + (excited ? 0.15 + rnd() * 0.5 : 1.2 + rnd() * 4.5);
+  };
+
+  const moveNet = (net: NetState, time: number): void => {
+    const age = time - net.hitAt;
+    if (age > NET_SECONDS + 0.2) return;
+    const swing = age < NET_SECONDS ? Math.exp(-age * 2.6) * Math.cos(age * 13) : 0;
+    const spots = net.geometry.attributes.position;
+    if (!spots) return;
+    for (let i = 0; i < spots.count; i += 1) {
+      const across = spots.getX(i) - net.hitAcross;
+      const upward = spots.getY(i) - net.hitUp;
+      // Der Rand hängt am Gestänge und bewegt sich nicht.
+      const hold = Math.min(1, (GOAL_HALF - Math.abs(spots.getX(i))) / 1.6) * Math.min(1, (GOAL_HEIGHT / 2 - spots.getY(i)) / 1.6);
+      const near = Math.exp(-(across * across + upward * upward) / (NET_SPREAD * NET_SPREAD));
+      spots.setZ(i, (net.right ? NET_PUSH : -NET_PUSH) * swing * near * Math.max(0, hold));
+    }
+    spots.needsUpdate = true;
+  };
+
   return {
     root,
+    goal: (rightGoal, z, height, time): void => {
+      cheerAt = time;
+      const net = nets.find((candidate) => candidate.right === rightGoal);
+      if (!net) return;
+      net.hitAt = time;
+      // Das Rücknetz ist um die Hochachse gedreht: Seine Breite läuft entgegen der Welt-Z-Achse.
+      net.hitAcross = -z;
+      net.hitUp = height - GOAL_HEIGHT / 2;
+    },
+    update: (time): void => {
+      nets.forEach((net) => moveNet(net, time));
+      const cheer = Math.max(0, 1 - (time - cheerAt) / CHEER_SECONDS);
+      const hop = cheer > 0 ? Math.abs(Math.sin(time * 9)) * 0.016 * cheer : 0;
+      crowdMaps.forEach((map) => { map.offset.y = hop; });
+      crowdMats.forEach((material) => { material.color.copy(calm).lerp(loud, cheer * 0.8); });
+      flashes.forEach((flash) => {
+        if (time >= flash.next) moveFlash(flash, time, cheer > 0);
+        const age = time - flash.at;
+        flash.material.opacity = age >= 0 && age < FLASH_SECONDS ? 0.95 * (1 - age / FLASH_SECONDS) : 0;
+      });
+    },
     hideSide: (hidden): void => {
       (Object.keys(sides) as StandSide[]).forEach((side) => {
         const group = sides[side];

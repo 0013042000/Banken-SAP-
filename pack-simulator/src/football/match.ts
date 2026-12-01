@@ -5,7 +5,7 @@
  */
 import {
   blendFrames, createMatch, DT, frameOf, slotOf, step, teamOf,
-  type Frame, type GoalRecord, type InputsByTeam, type MatchConfig, type Pair, type SimEvent, type TeamId,
+  type Frame, type GoalRecord, type InputsByTeam, type MatchConfig, type MatchState, type Pair, type SimEvent, type TeamId,
   type TeamInput, type TeamSpec,
 } from './sim/index.ts';
 
@@ -64,15 +64,18 @@ export const scorerLines = (goals: readonly GoalRecord[], teams: readonly [TeamS
  * Nur für automatische Browsertests: `window.__FB_TEST_SPEED__ = 8` lässt die Spieluhr schneller laufen.
  * Ohne diesen Wert läuft das Spiel in Echtzeit.
  */
-const testSpeed = (): number => {
+export const testSpeed = (): number => {
   const raw = (globalThis as Record<string, unknown>)[TEST_SPEED_KEY];
   return typeof raw === 'number' && raw >= 1 && raw <= MAX_TEST_SPEED ? raw : 1;
 };
 
-/** Spiel gegen die KI: fester Zeitschritt mit Akkumulator, Zwischenbilder für flüssige Darstellung. */
-export const createLocalMatch = (config: MatchConfig, myTeam: TeamId): LocalMatch => {
+/**
+ * Spiel gegen die KI: fester Zeitschritt mit Akkumulator, Zwischenbilder für flüssige Darstellung.
+ * `prepare` stellt vor dem ersten Schritt eine besondere Ausgangslage her (für die Aufgaben des Rundgangs).
+ */
+export const createLocalMatch = (config: MatchConfig, myTeam: TeamId, prepare?: (state: MatchState) => MatchState): LocalMatch => {
   const speed = testSpeed();
-  let state = createMatch(config);
+  let state = prepare ? prepare(createMatch(config)) : createMatch(config);
   let previous = frameOf(state);
   let current = previous;
   let lastMs: number | null = null;

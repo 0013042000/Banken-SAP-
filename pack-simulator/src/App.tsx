@@ -15,6 +15,9 @@ import { listDraftSquads } from './game/draft/store';
 import { Collection } from './components/Collection';
 import { DraftHub } from './components/draft/DraftHub';
 import { PlayHub } from './components/football/PlayHub';
+import { Tour } from './components/tour/Tour';
+import { TOUR_STEPS } from './tour/steps';
+import { loadTour, ratedCount } from './tour/storage';
 import { Credits } from './components/Credits';
 import { PacksHub, type PacksView } from './components/PacksHub';
 import { SettingsSheet } from './components/SettingsSheet';
@@ -32,6 +35,14 @@ const TABS: readonly { readonly id: Exclude<Tab, 'credits'>; readonly icon: stri
 
 const ownedSet = (c: Coll): Set<string> => new Set(Object.keys(c).filter((id) => (c[id] ?? 0) > 0));
 
+/** Kurzer Stand des Rundgangs für die Karte im Bereich „Spielen“. */
+const tourLabel = (): string => {
+  const tour = loadTour();
+  if (tour.finished) return 'Abgeschlossen · Feedback ansehen oder neu starten';
+  if (!tour.started) return 'Vier Stationen: vorher ansehen, ausprobieren, bewerten';
+  return `${ratedCount(tour)} von ${TOUR_STEPS.length} Stationen bewertet · weitermachen`;
+};
+
 export default function App(): ReactElement {
   // Ein Einladungslink (#raum-CODE) führt direkt in den Bereich „Spielen“.
   const [tab, setTab] = useState<Tab>(() => (roomCodeFromHash(window.location.hash) ? 'spielen' : 'packs'));
@@ -40,6 +51,9 @@ export default function App(): ReactElement {
   const [settings, setSettings] = useState<Settings>(() => loadSettings());
   const [rawBook, setBook] = useState<TeamBook>(() => sanitizeTeamBook(loadTeamsRaw(), loadTeamRaw(), ownedSet(loadCollection())));
   const [showSettings, setShowSettings] = useState(false);
+  // Der Rundgang öffnet sich von selbst, bis er einmal abgeschlossen ist – außer man kommt über einen Einladungslink.
+  const [tourOpen, setTourOpen] = useState(() => !loadTour().finished && !roomCodeFromHash(window.location.hash));
+  const [tourStatus, setTourStatus] = useState(() => tourLabel());
   /** Fertige Drafts als Kader; wird neu gelesen, sobald der Draft-Bereich eine Änderung meldet. */
   const [draftSquads, setDraftSquads] = useState<SquadOption[]>(() => listDraftSquads());
   const [preselectSquad, setPreselectSquad] = useState<string | null>(null);
@@ -103,7 +117,8 @@ export default function App(): ReactElement {
             onPlaySquad={(id) => { setPreselectSquad(id); go('spielen'); }} />
         )}
         {tab === 'spielen' && (
-          <PlayHub squads={squads} preselectSquadId={preselectSquad} muted={settings.muted} onGoDraft={() => go('draft')} onGoTeam={() => go('team')} />
+          <PlayHub squads={squads} preselectSquadId={preselectSquad} muted={settings.muted} onGoDraft={() => go('draft')} onGoTeam={() => go('team')}
+            onOpenTour={() => setTourOpen(true)} tourStatus={tourStatus} />
         )}
         {tab === 'credits' && <Credits onClose={() => go('packs')} />}
         <footer className="disclaimer">
@@ -118,6 +133,10 @@ export default function App(): ReactElement {
           </button>
         ))}
       </nav>
+
+      {tourOpen && (
+        <Tour muted={settings.muted} build={__BUILD_ID__} onClose={() => { setTourOpen(false); setTourStatus(tourLabel()); }} />
+      )}
 
       {showSettings && (
         <SettingsSheet settings={settings} motion={motion} onChange={setSettings} onClose={() => setShowSettings(false)}

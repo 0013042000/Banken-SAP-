@@ -25,4 +25,8 @@ export interface PlayHubProps {
   readonly muted: boolean;
   readonly onGoDraft: () => void;
   readonly onGoTeam: () => void;
+  /** Öffnet den Rundgang „Was ist neu?“. */
+  readonly onOpenTour: () => void;
+  /** Kurzer Stand des Rundgangs, z. B. „2 von 4 Stationen“. */
+  readonly tourStatus: string;
 }

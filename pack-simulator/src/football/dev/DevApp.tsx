@@ -47,7 +47,7 @@ export const DevApp = (): ReactElement => {
           muted={muted}
           onGoDraft={() => setNote('Navigation: Zum Draft')}
           onGoTeam={() => setNote('Navigation: Zu Mein Team')}
-        />
+         onOpenTour={() => undefined} tourStatus="" />
       </main>
       <nav className="tabbar" aria-label="Hauptnavigation">
         <button type="button"><span>🎁</span>Packs</button>

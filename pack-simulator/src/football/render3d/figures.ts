@@ -9,7 +9,7 @@ import { PLAYER_BY_ID } from '../../data/players';
 import { createAvatar, type Avatar } from '../../walkout/avatar';
 import { celebrationPose, idlePose, locomotionPose, mix, type Pose } from '../../walkout/pose';
 import { isKeeper, teamOf, type FramePlayer, type TeamId } from '../sim/index.ts';
-import { dazedPose, holdPose, kickPose, savePose, sadPose, tacklePose } from './poses';
+import { dazedPose, divePose, diveReach, holdPose, kickPose, savePose, sadPose, tacklePose } from './poses';
 import { HALF_H, HALF_W } from './stadium';
 
 /** Die Figuren sind größer als maßstäblich, damit man sie auf dem Handy gut erkennt. */
@@ -17,7 +17,13 @@ export const FIGURE_SCALE = 3.1;
 export const FIGURE_HEIGHT = 1.8 * FIGURE_SCALE;
 
 export type Mood = 'play' | 'cheer' | 'sad';
-export type Action = 'kick' | 'tackle' | 'save';
+export type Action = 'kick' | 'tackle' | 'save' | 'dive';
+
+/** Punkt im Feld, auf den sich eine Bewegung richtet (z. B. der Ball beim Hechtsprung). */
+export interface Target {
+  readonly x: number;
+  readonly y: number;
+}
 
 export interface FigureFrame {
   readonly player: FramePlayer;
@@ -26,16 +32,18 @@ export interface FigureFrame {
   readonly mood: Mood;
   /** Diese Figur hat das Tor geschossen und jubelt mit ihrer eigenen Pose. */
   readonly scorer: boolean;
+  /** Ballposition im Feld: Die Figur schaut dem Ball nach. */
+  readonly ball: Target;
 }
 
 export interface Figure {
   readonly root: Group;
   readonly update: (frame: FigureFrame, dt: number, time: number) => void;
-  readonly act: (action: Action, power: number) => void;
+  readonly act: (action: Action, power: number, target?: Target) => void;
   readonly dispose: () => void;
 }
 
-interface ActionState { kind: Action; at: number; power: number }
+interface ActionState { kind: Action; at: number; power: number; side: number }
 
 const HOME_KIT: Kit = { shirt: '#1f8fff', trim: '#ffffff', shorts: '#0d2a6e', socks: '#1f8fff' };
 const AWAY_KIT: Kit = { shirt: '#ff3355', trim: '#ffffff', shorts: '#ffffff', socks: '#ff3355' };
@@ -47,7 +55,11 @@ const NEUTRAL_LOOK: Look = {
   skin: '#e9bf9d', hair: 'kurz', hairColor: '#2b1d14', build: 'normal', height: 1, beard: false, headband: false, celebration: 'arme',
 };
 
-const ACTION_SECONDS: Readonly<Record<Action, number>> = { kick: 0.42, tackle: 0.55, save: 0.6 };
+const ACTION_SECONDS: Readonly<Record<Action, number>> = { kick: 0.42, tackle: 0.55, save: 0.6, dive: 0.95 };
+const DIVE_ROLL = 1.2;
+const DIVE_SLIDE = 0.75;
+const HEAD_TURN_MAX = 0.95;
+const HEAD_EASE = 8;
 /** Radiant Schrittphase je Feldeinheit: ein voller Zyklus sind zwei Schritte. */
 const STRIDE = 0.92;
 const TELEPORT = 6;
@@ -56,7 +68,7 @@ const WALK_BLEND_SPEED = 2.5;
 const SPEED_EASE = 0.22;
 const TURN_RATE = 14;
 const FULL_TURN = Math.PI * 2;
-const SHADOW_R = 1.75;
+const SHADOW_R = 4.4;
 
 const kitFor = (team: TeamId, keeper: boolean, myTeam: TeamId): Kit => {
   const home = team === myTeam;
@@ -72,6 +84,7 @@ const shortestTurn = (from: number, to: number): number => {
 const actionPose = (state: ActionState, u: number): Pose => {
   if (state.kind === 'kick') return kickPose(u, state.power);
   if (state.kind === 'tackle') return tacklePose(u);
+  if (state.kind === 'dive') return divePose(u);
   return savePose(u);
 };
 
@@ -85,11 +98,14 @@ export const createFigure = (index: number, cardId: string, myTeam: TeamId, shad
   const root = new Group();
   const turn = new Group();
   turn.scale.setScalar(FIGURE_SCALE);
-  turn.add(avatar.root);
+  // Schräglage für den Hechtsprung: kippt die ganze Figur zur Seite, ohne die Laufrichtung zu ändern.
+  const tilt = new Group();
+  tilt.add(avatar.root);
+  turn.add(tilt);
   root.add(turn);
 
   const shadowGeo = new CircleGeometry(SHADOW_R, 20);
-  const shadowMat = new MeshBasicMaterial({ map: shadowMap, transparent: true, depthWrite: false, opacity: 0.55 });
+  const shadowMat = new MeshBasicMaterial({ map: shadowMap, transparent: true, depthWrite: false, opacity: 0.8 });
   const shadow = new Mesh(shadowGeo, shadowMat);
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.06;
@@ -103,6 +119,17 @@ export const createFigure = (index: number, cardId: string, myTeam: TeamId, shad
   let action: ActionState | null = null;
   let moodSince = 0;
   let mood: Mood = 'play';
+  let headYaw = 0;
+
+  /** Kopfdrehung zum Ball, begrenzt auf das, was ein Hals hergibt. */
+  const lookAtBall = (frame: FigureFrame, dt: number): number => {
+    const { pos } = frame.player;
+    const wanted = frame.mood === 'play' && !frame.player.dazed
+      ? Math.max(-HEAD_TURN_MAX, Math.min(HEAD_TURN_MAX, shortestTurn(yaw, Math.atan2(frame.ball.x - pos.x, frame.ball.y - pos.y))))
+      : 0;
+    headYaw += (wanted - headYaw) * Math.min(1, dt * HEAD_EASE);
+    return headYaw;
+  };
 
   const basePose = (frame: FigureFrame, time: number): Pose => {
     if (frame.mood === 'cheer') return celebrationPose(frame.scorer ? look.celebration : 'einarm', time - moodSince, false);
@@ -129,14 +156,27 @@ export const createFigure = (index: number, cardId: string, myTeam: TeamId, shad
       yaw += shortestTurn(yaw, target) * Math.min(1, dt * TURN_RATE);
       turn.rotation.y = yaw;
 
-      const base = basePose(frame, time);
-      if (!action) { avatar.apply(base); return; }
-      if (Number.isNaN(action.at)) action.at = time;
-      const u = (time - action.at) / ACTION_SECONDS[action.kind];
-      if (u >= 1) { action = null; avatar.apply(base); return; }
+      const plain = basePose(frame, time);
+      const base: Pose = { ...plain, headY: plain.headY + lookAtBall(frame, dt) };
+      if (action && Number.isNaN(action.at)) action.at = time;
+      const u = action ? (time - action.at) / ACTION_SECONDS[action.kind] : 1;
+      if (!action || u >= 1) {
+        action = null;
+        tilt.rotation.z = 0;
+        tilt.position.x = 0;
+        avatar.apply(base);
+        return;
+      }
+      const reach = action.kind === 'dive' ? diveReach(u) * action.side : 0;
+      tilt.rotation.z = -reach * DIVE_ROLL;
+      tilt.position.x = reach * DIVE_SLIDE;
       avatar.apply(mix(base, actionPose(action, u), Math.min(1, u * 8) * Math.min(1, (1 - u) * 5)));
     },
-    act: (kind, power): void => { action = { kind, at: Number.NaN, power }; },
+    act: (kind, power, target): void => {
+      // Seite des Hechtsprungs: links oder rechts aus Sicht der Figur, je nachdem wo der Ball ist.
+      const across = target ? (target.x - lastX) * Math.cos(yaw) - (target.y - lastY) * Math.sin(yaw) : 0;
+      action = { kind, at: Number.NaN, power, side: across >= 0 ? 1 : -1 };
+    },
     dispose: (): void => {
       avatar.dispose();
       shadowGeo.dispose();

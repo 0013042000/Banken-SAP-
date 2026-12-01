@@ -18,6 +18,8 @@ export interface RenderView {
   readonly looks?: readonly PlayerLook[];
   /** Kamerastandort der räumlichen Darstellung; die einfache Draufsicht beachtet ihn nicht. */
   readonly camera: CameraMode;
+  /** Es läuft eine Wiederholung: andere Kamera, keine Markierung des gesteuerten Spielers. */
+  readonly replay?: boolean;
 }
 
 /** Punkt auf der Zeichenfläche in CSS-Pixeln. */
